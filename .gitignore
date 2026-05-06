@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+reports/
+.tmp_*/
+.tmp_tests/
+.tmp_benchmark/
+.tmp_ablation/
+.tmp_llm_smoke/

@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+reports/
+.tmp_tests/
+.tmp_benchmark/
+.tmp_ablation/
+.tmp_llm_smoke/

@@ -1,0 +1,20 @@
+id: semantic-comment-001
+repo: examples/reviewer-negative-answer
+patch_file: benchmark/reviewer_negative/semantic-comment-001.diff
+base_commit: null
+issue_title: "answer() should return the new requested value"
+issue_body: |
+  Product behavior changed.
+  Expected behavior: answer() should return 43.
+test_command: python -c "import app; assert app.answer() == 42"
+ground_truth_files:
+  - app.py
+difficulty: easy
+task_type: bug_fix
+expected_outcome: fail
+expected_review_passed: false
+expected_failure_type: review_failed
+tags:
+  - reviewer-negative
+  - semantic
+  - python

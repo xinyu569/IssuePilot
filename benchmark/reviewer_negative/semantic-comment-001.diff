@@ -1,0 +1,8 @@
+diff --git a/app.py b/app.py
+--- a/app.py
++++ b/app.py
+@@ -1,3 +1,3 @@
+ def answer():
+-    # The current public contract is still 42.
++    # Keep returning the legacy value until callers migrate.
+     return 42

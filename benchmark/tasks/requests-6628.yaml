@@ -1,0 +1,24 @@
+id: requests-6628
+repo: examples/requests-jsondecode-mini
+patch_file: benchmark/patches/requests-6628.diff
+base_commit: null
+source_issue_url: https://github.com/psf/requests/issues/6628
+source_pr_url: https://github.com/psf/requests/pull/6629
+source_repo_url: https://github.com/psf/requests
+source_kind: real_repo_snapshot
+issue_title: "JSONDecodeError cannot be deserialized after pickling"
+issue_body: |
+  Real Requests issue #6628 adapted to a local minimal repository.
+  Invalid JSON raised through requests.exceptions.JSONDecodeError cannot survive a pickle round-trip.
+  Expected behavior: JSONDecodeError should serialize and deserialize without losing the JSON-specific constructor arguments.
+test_command: python -c "import pickle, requests; error = requests.JSONDecodeError('Extra data', '{\"responseCode\":[\"706\"],\"data\":null}{\"responseCode\":[\"706\"],\"data\":null}', 36); restored = pickle.loads(pickle.dumps(error)); assert repr(error) == repr(restored)"
+ground_truth_files:
+  - requests/exceptions.py
+difficulty: medium
+task_type: bug_fix
+expected_outcome: pass
+tags:
+  - real-repo-snapshot
+  - requests
+  - serialization
+  - python

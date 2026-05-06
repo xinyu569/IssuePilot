@@ -1,0 +1,10 @@
+diff --git a/calculator.py b/calculator.py
+--- a/calculator.py
++++ b/calculator.py
+@@ -6,4 +6,6 @@
+         return left_number + right_number
+     if operator == "-":
+         return left_number - right_number
++    if operator == "*":
++        return left_number * right_number
+     raise ValueError(f"Unsupported operator: {operator}")

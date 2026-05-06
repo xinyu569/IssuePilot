@@ -1,0 +1,23 @@
+id: cpython-114310
+repo: examples/cpython-robotparser-mini
+patch_file: benchmark/patches/cpython-114310.diff
+base_commit: null
+source_issue_url: https://github.com/python/cpython/issues/114310
+source_repo_url: https://github.com/python/cpython
+source_kind: real_issue_adapted
+issue_title: "urllib.robotparser does not treat wildcard path correctly"
+issue_body: |
+  Real CPython issue adapted to a local minimal repository.
+  In urllib.robotparser, the "*" path is converted to "%2A", so a later comparison against "*" never matches.
+  Expected behavior: wildcard rules should match every target path after quoting.
+test_command: python -c "from robotparser import RuleLine; assert RuleLine('*', False).applies_to('/private') is True; assert RuleLine('/tmp', False).applies_to('/tmp/file') is True"
+ground_truth_files:
+  - robotparser.py
+difficulty: medium
+task_type: bug_fix
+expected_outcome: pass
+tags:
+  - real-issue
+  - cpython
+  - stdlib
+  - adapted

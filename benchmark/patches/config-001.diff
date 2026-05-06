@@ -1,0 +1,15 @@
+diff --git a/env_reader.py b/env_reader.py
+--- a/env_reader.py
++++ b/env_reader.py
+@@ -1,5 +1,10 @@
+ def read_bool(env, key, default=False):
+     raw = env.get(key)
+     if raw is None:
+         return default
+-    return bool(raw)
++    if isinstance(raw, bool):
++        return raw
++    normalized = str(raw).strip().lower()
++    if normalized in {"false", "0", "no", "off", ""}:
++        return False
++    return True

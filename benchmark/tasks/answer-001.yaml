@@ -1,0 +1,17 @@
+id: answer-001
+repo: examples/answer-repo
+patch_file: benchmark/patches/answer-001.diff
+base_commit: null
+issue_title: "answer() returns the wrong value"
+issue_body: |
+  The answer() helper currently returns 41.
+  Expected behavior: answer() should return 42.
+test_command: python -c "import app; assert app.answer() == 42"
+ground_truth_files:
+  - app.py
+difficulty: easy
+task_type: bug_fix
+expected_outcome: pass
+tags:
+  - smoke
+  - python

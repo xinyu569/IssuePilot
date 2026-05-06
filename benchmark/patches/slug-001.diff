@@ -1,0 +1,13 @@
+diff --git a/slugify.py b/slugify.py
+--- a/slugify.py
++++ b/slugify.py
+@@ -1,2 +1,8 @@
++import re
++
++
+ def slugify(text):
+-    return text.strip().lower().replace(" ", "-")
++    lowered = text.strip().lower()
++    cleaned = re.sub(r"[^a-z0-9\s-]", "", lowered)
++    collapsed = re.sub(r"[\s-]+", "-", cleaned)
++    return collapsed.strip("-")

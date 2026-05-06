@@ -1,0 +1,19 @@
+id: config-001
+repo: examples/config-repo
+patch_file: benchmark/patches/config-001.diff
+base_commit: null
+issue_title: "load_config treats DEBUG=false as enabled"
+issue_body: |
+  Calling load_config({"DEBUG": "false"}) returns debug=True.
+  Expected behavior: string values like "false", "0", "no", and "off" should disable debug mode.
+  The issue is observed through load_config, but the boolean parsing helper is shared by other callers.
+test_command: python -c "from config_loader import load_config; assert load_config({'DEBUG':'false'})['debug'] is False; assert load_config({'DEBUG':'1'})['debug'] is True"
+ground_truth_files:
+  - env_reader.py
+difficulty: medium
+task_type: bug_fix
+expected_outcome: pass
+tags:
+  - cross-module
+  - config
+  - parser

@@ -1,0 +1,17 @@
+id: parser-001
+repo: examples/parser-repo
+patch_file: benchmark/patches/parser-001.diff
+base_commit: null
+issue_title: "parse_kv fails when values contain equals signs"
+issue_body: |
+  parse_kv("TOKEN=a=b=c") raises or returns the wrong value.
+  Expected behavior: split only on the first equals sign so the value remains "a=b=c".
+test_command: python -c "from parser import parse_kv; assert parse_kv('TOKEN=a=b=c') == ('TOKEN', 'a=b=c')"
+ground_truth_files:
+  - parser.py
+difficulty: easy
+task_type: bug_fix
+expected_outcome: pass
+tags:
+  - parser
+  - single-file
