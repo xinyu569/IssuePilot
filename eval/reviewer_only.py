@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 import shutil
+import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
@@ -68,6 +69,7 @@ def _run_task(
 
     repo_copy = task_work_dir / "repo"
     shutil.copytree(_resolve_project_path(project_root, task.repo), repo_copy)
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo_copy, check=True, capture_output=True)
     patch = _resolve_project_path(project_root, task.patch_file or "").read_text(encoding="utf-8")
 
     state = AgentState(

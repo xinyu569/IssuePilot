@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 import shutil
+import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
@@ -58,6 +59,7 @@ def _run_task(
     source_repo = _resolve_project_path(project_root, task.repo)
     repo_copy = task_work_dir / "repo"
     shutil.copytree(source_repo, repo_copy)
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo_copy, check=True, capture_output=True)
 
     patch = ""
     if task.patch_file:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -15,6 +16,7 @@ class PatchApplierTest(unittest.TestCase):
             shutil.rmtree(self.tmp_root)
         self.repo = self.tmp_root / "repo"
         self.repo.mkdir(parents=True)
+        subprocess.run(["git", "init", "-b", "main"], cwd=self.repo, check=True, capture_output=True)
         (self.repo / "app.py").write_text("def answer():\n    return 41\n", encoding="utf-8")
 
     def tearDown(self) -> None:

@@ -26,7 +26,7 @@ class GitWorkspaceTest(unittest.TestCase):
             shutil.rmtree(self.tmp_root, onerror=_remove_readonly)
         self.repo = self.tmp_root / "repo"
         self.repo.mkdir(parents=True)
-        self._git(["init"])
+        self._git(["init", "-b", "main"])
         self._git(["config", "user.email", "issuepilot@example.test"])
         self._git(["config", "user.name", "IssuePilot Test"])
         (self.repo / "app.py").write_text("def answer():\n    return 41\n", encoding="utf-8")
@@ -68,7 +68,7 @@ class GitWorkspaceTest(unittest.TestCase):
 
         self.assertTrue(artifact.dry_run)
         self.assertIsNone(artifact.commit_sha)
-        self.assertEqual(self._git(["branch", "--show-current"]).strip(), "master")
+        self.assertEqual(self._git(["branch", "--show-current"]).strip(), "main")
         self.assertIn("app.py", self._git(["status", "--porcelain"]))
 
     def test_write_pr_artifact_outputs_json_and_markdown_is_readable(self) -> None:

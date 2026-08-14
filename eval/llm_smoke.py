@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ def run_llm_smoke(
 
     repo_copy = work_dir / "repo"
     shutil.copytree(_resolve_project_path(project_root, task.repo), repo_copy)
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo_copy, check=True, capture_output=True)
 
     state = AgentState(
         issue_id=f"llm-smoke-{task.id}",

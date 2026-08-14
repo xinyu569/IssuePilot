@@ -20,6 +20,7 @@ class RunnerPipelineTest(unittest.TestCase):
             shutil.rmtree(self.tmp_root, onerror=_remove_readonly)
         self.repo = self.tmp_root / "repo"
         self.repo.mkdir(parents=True)
+        self._git(self.repo, ["init", "-b", "main"])
         (self.repo / "app.py").write_text("def answer():\n    return 41\n", encoding="utf-8")
 
     def tearDown(self) -> None:
@@ -93,7 +94,7 @@ class RunnerPipelineTest(unittest.TestCase):
     def test_success_can_write_dry_run_pr_artifact_for_git_repo(self) -> None:
         git_repo = self.tmp_root / "git_repo"
         git_repo.mkdir()
-        self._git(git_repo, ["init"])
+        self._git(git_repo, ["init", "-b", "main"])
         self._git(git_repo, ["config", "user.email", "issuepilot@example.test"])
         self._git(git_repo, ["config", "user.name", "IssuePilot Test"])
         (git_repo / "app.py").write_text("def answer():\n    return 41\n", encoding="utf-8")
@@ -128,7 +129,7 @@ class RunnerPipelineTest(unittest.TestCase):
         self.assertTrue((report_dir / "pr_artifact.md").exists())
         self.assertTrue(artifact["dry_run"])
         self.assertEqual(artifact["changed_files"], ["app.py"])
-        self.assertEqual(self._git(git_repo, ["branch", "--show-current"]).strip(), "master")
+        self.assertEqual(self._git(git_repo, ["branch", "--show-current"]).strip(), "main")
         self.assertIn(" M app.py", self._git(git_repo, ["status", "--porcelain"]))
 
     def _git(self, repo: Path, args: list[str]) -> str:
