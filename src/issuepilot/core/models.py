@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -78,8 +80,13 @@ def build_model(
     *,
     single_turn: bool = False,
     usage: ModelUsage | None = None,
+    model_settings: Mapping[str, Any] | None = None,
 ) -> Model:
-    model_kwargs: dict[str, Any] = {
+    mini_config = deepcopy(dict(model_settings or {}))
+    configured_model_kwargs = mini_config.pop("model_kwargs", {})
+    if not isinstance(configured_model_kwargs, dict):
+        raise LLMConfigurationError("model_settings.model_kwargs must be a mapping.")
+    model_kwargs: dict[str, Any] = configured_model_kwargs | {
         "api_key": config.api_key,
         "temperature": 0,
         "timeout": config.timeout_sec,
@@ -87,10 +94,8 @@ def build_model(
     if config.base_url:
         model_kwargs["api_base"] = config.base_url
 
-    mini_config: dict[str, Any] = {
-        "model_name": config.model_name,
-        "model_kwargs": model_kwargs,
-    }
+    mini_config["model_name"] = config.model_name
+    mini_config["model_kwargs"] = model_kwargs
     if single_turn:
         mini_config["model_class"] = "issuepilot.core.single_turn_model.SingleTurnLitellmModel"
 
@@ -118,6 +123,7 @@ class LLMClient:
         self._usage = usage or ModelUsage()
         self._single_turn_model: Model | None = None
         self._multi_turn_model: Model | None = None
+        self._multi_turn_settings: dict[str, Any] | None = None
 
     @classmethod
     def from_env(cls) -> LLMClient:
@@ -147,8 +153,15 @@ class LLMClient:
     def n_calls(self) -> int:
         return self._usage.n_calls
 
-    def get_model(self, *, single_turn: bool = False) -> Model:
+    def get_model(
+        self,
+        *,
+        single_turn: bool = False,
+        model_settings: Mapping[str, Any] | None = None,
+    ) -> Model:
         if single_turn:
+            if model_settings:
+                raise ValueError("model_settings are only supported for the multi-turn model.")
             if self._single_turn_model is None:
                 self._single_turn_model = build_model(
                     self.config,
@@ -157,11 +170,16 @@ class LLMClient:
                 )
             return self._single_turn_model
 
+        requested_settings = deepcopy(dict(model_settings or {}))
         if self._multi_turn_model is None:
+            self._multi_turn_settings = requested_settings
             self._multi_turn_model = build_model(
                 self.config,
                 single_turn=False,
+                model_settings=requested_settings,
             )
+        elif requested_settings != self._multi_turn_settings:
+            raise ValueError("The cached multi-turn model was built with different model_settings.")
         return self._multi_turn_model
 
     def complete(self, prompt: str) -> str:

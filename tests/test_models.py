@@ -77,6 +77,21 @@ class ModelFactoryTest(unittest.TestCase):
         self.assertIs(model, fake_model)
         self.assertNotIn("model_class", get_model_mock.call_args.kwargs["config"])
 
+    def test_build_model_merges_multi_turn_settings_without_overriding_credentials(self) -> None:
+        settings = {
+            "observation_template": "returncode={{ output.returncode }}",
+            "model_kwargs": {"drop_params": True, "temperature": 0.8},
+        }
+        with patch("issuepilot.core.models._get_model", return_value=Mock()) as get_model_mock:
+            build_model(self._config(), model_settings=settings)
+
+        mini_config = get_model_mock.call_args.kwargs["config"]
+        self.assertEqual(mini_config["observation_template"], "returncode={{ output.returncode }}")
+        self.assertTrue(mini_config["model_kwargs"]["drop_params"])
+        self.assertEqual(mini_config["model_kwargs"]["temperature"], 0)
+        self.assertEqual(mini_config["model_kwargs"]["api_key"], "test-key")
+        self.assertNotIn("api_key", settings["model_kwargs"])
+
     def test_usage_proxy_forwards_model_methods_and_attributes(self) -> None:
         fake_model = Mock()
         fake_model.config = {"model_name": "test"}
@@ -143,6 +158,21 @@ class LLMClientTest(unittest.TestCase):
         self.assertEqual(client.cost, 0.01)
         self.assertEqual(client.n_calls, 1)
         self.assertNotIn("tools", completion_mock.call_args.kwargs)
+
+    def test_multi_turn_model_reuses_matching_settings_and_rejects_different_settings(self) -> None:
+        client = LLMClient(self._config())
+        fake_model = Mock()
+        settings = {"observation_template": "one"}
+
+        with patch("issuepilot.core.models._get_model", return_value=fake_model) as get_model_mock:
+            self.assertIs(client.get_model(model_settings=settings), fake_model)
+            self.assertIs(client.get_model(model_settings=settings), fake_model)
+            with self.assertRaisesRegex(ValueError, "different model_settings"):
+                client.get_model(model_settings={"observation_template": "two"})
+
+        get_model_mock.assert_called_once()
+        self.assertEqual(client.cost, 0.0)
+        self.assertEqual(client.n_calls, 0)
 
     def test_complete_wraps_model_errors(self) -> None:
         fake_model = Mock()

@@ -28,4 +28,4 @@ jobs:
           uv build --wheel --out-dir /tmp/issuepilot-wheel
           uv pip install --python .venv/bin/python --reinstall --no-deps /tmp/issuepilot-wheel/issuepilot-*.whl
           cd /tmp
-          "$GITHUB_WORKSPACE/.venv/bin/python" -c "from issuepilot.agents.coder import _load_coder_contract; from issuepilot.agents.reviewer import _load_reviewer_contract; assert _load_coder_contract(); assert _load_reviewer_contract()"
+          "$GITHUB_WORKSPACE/.venv/bin/python" -c "from issuepilot.agents.coder import _load_coder_contract; from issuepilot.agents.reviewer import _load_reviewer_contract; from issuepilot.engines.mini_engine import _load_agent_config; assert _load_coder_contract(); assert _load_reviewer_contract(); assert _load_agent_config()['agent']"
