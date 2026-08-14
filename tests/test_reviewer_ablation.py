@@ -6,7 +6,7 @@ import shutil
 import unittest
 from pathlib import Path
 
-from eval.reviewer_ablation import run_reviewer_ablation
+from issuepilot.eval.reviewer_ablation import run_reviewer_ablation
 
 
 class ReviewerAblationTest(unittest.TestCase):

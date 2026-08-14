@@ -6,8 +6,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from core.runner import run
-from core.state import AgentState
+from issuepilot.core.runner import run
+from issuepilot.core.state import AgentState
 
 
 class CoderModeTest(unittest.TestCase):

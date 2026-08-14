@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from agents.coder_parser import parse_coder_output
+from issuepilot.agents.coder_parser import parse_coder_output
 
 
 class CoderParserTest(unittest.TestCase):
@@ -58,7 +58,9 @@ class CoderParserTest(unittest.TestCase):
 
     def test_changes_diff_fallback_preserves_existing_contract_fields(self) -> None:
         result = parse_coder_output(
-            '{"pr_title":"Fix answer","pr_body":"## Summary\\n- Fix answer","changes":[{"diff":"diff --git a/app.py b/app.py\\n--- a/app.py\\n+++ b/app.py\\n@@ -1 +1 @@\\n-41\\n+42\\n"}]}'
+            '{"pr_title":"Fix answer","pr_body":"## Summary\\n- Fix answer","changes":['
+            '{"diff":"diff --git a/app.py b/app.py\\n--- a/app.py\\n+++ b/app.py\\n'
+            '@@ -1 +1 @@\\n-41\\n+42\\n"}]}'
         )
 
         self.assertTrue(result.parse_success)

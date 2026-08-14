@@ -1,0 +1,15 @@
+line-length = 120
+target-version = "py311"
+
+exclude = [
+    ".git",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".tmp_*",
+    ".venv",
+    "reports",
+]
+
+[lint]
+select = ["E", "F", "I", "UP"]

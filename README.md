@@ -171,7 +171,7 @@ Not implemented yet:
 Run the local benchmark suite:
 
 ```bash
-python -m eval.benchmark
+python -m issuepilot.eval.benchmark
 ```
 
 Current included task:
@@ -204,7 +204,7 @@ Latest deterministic benchmark:
 Run the pipeline with a pre-written unified diff:
 
 ```bash
-python -m core.runner \
+python -m issuepilot.core.runner \
   --issue-id local-001 \
   --issue-title "Fix failing behavior" \
   --issue-body "Expected behavior: describe the acceptance criteria." \
@@ -217,7 +217,7 @@ python -m core.runner \
 Run with the DeepSeek-backed LLM coder:
 
 ```bash
-python -m core.runner --issue-title "Fix issue" --repo-path path/to/repo --coder-mode llm
+python -m issuepilot.core.runner --issue-title "Fix issue" --repo-path path/to/repo --coder-mode llm
 ```
 
 Configure:
@@ -231,7 +231,7 @@ Missing configuration is reported as `llm_configuration_error`; malformed LLM JS
 Run a safe single-task LLM smoke without using gold patches:
 
 ```bash
-python -m eval.llm_smoke --task benchmark/tasks/answer-001.yaml
+python -m issuepilot.eval.llm_smoke --task benchmark/tasks/answer-001.yaml
 ```
 
 Run the multi-task DeepSeek LLM smoke suite with secure key prompting:
@@ -260,7 +260,7 @@ python -m unittest discover -s tests -v
 Create a local PR-ready branch artifact from an already modified git repository:
 
 ```powershell
-python -m core.git_workspace `
+python -m issuepilot.core.git_workspace `
   --repo-path path/to/repo `
   --issue-id local-001 `
   --pr-title "Fix issue" `
@@ -279,13 +279,13 @@ Current suite size: `51` tests.
 Run locator ablation:
 
 ```bash
-python -m eval.ablation
+python -m issuepilot.eval.ablation
 ```
 
 Run LLM patch repair ablation:
 
 ```powershell
-python -m eval.repair_ablation --task-ids answer-001 parser-001
+python -m issuepilot.eval.repair_ablation --task-ids answer-001 parser-001
 ```
 
 Run DeepSeek-backed repair ablation with secure key prompting:

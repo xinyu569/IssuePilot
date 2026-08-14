@@ -6,7 +6,7 @@ import shutil
 import unittest
 from pathlib import Path
 
-from eval.reviewer_only import run_reviewer_only_eval
+from issuepilot.eval.reviewer_only import run_reviewer_only_eval
 
 
 class ReviewerOnlyTest(unittest.TestCase):

@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - run: python -m pip install ".[dev]"
+      - run: ruff check .
+      - run: pytest
+      - name: Verify wheel package data
+        run: |
+          python -m pip wheel . --no-deps --wheel-dir /tmp/issuepilot-wheel
+          python -m pip install --force-reinstall --no-deps /tmp/issuepilot-wheel/issuepilot-*.whl
+          cd /tmp
+          python -c "from issuepilot.agents.coder import _load_coder_contract; from issuepilot.agents.reviewer import _load_reviewer_contract; assert _load_coder_contract(); assert _load_reviewer_contract()"

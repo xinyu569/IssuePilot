@@ -53,7 +53,7 @@ Current produced artifacts:
 Command without a patch file:
 
 ```bash
-python -m core.runner --issue-id smoke-002 --issue-title "Smoke test full trace" --issue-body "Expected behavior: trace includes Reporter." --repo-path .
+python -m issuepilot.core.runner --issue-id smoke-002 --issue-title "Smoke test full trace" --issue-body "Expected behavior: trace includes Reporter." --repo-path .
 ```
 
 Result:
@@ -72,14 +72,14 @@ Result:
 
 - `4` tests passed
 - Current suite has `22` tests covering coder modes, parser behavior, runner behavior, patch failure taxonomy, reviewer schema, search, benchmark, and ablation.
-- LLM smoke is available through `python -m eval.llm_smoke --task benchmark/tasks/answer-001.yaml`.
+- LLM smoke is available through `python -m issuepilot.eval.llm_smoke --task benchmark/tasks/answer-001.yaml`.
 - A hand-written patch can be injected as Coder output, applied, tested, reviewed, and reported
 - A no-op patch fails closed instead of being counted as success
 
 Benchmark smoke:
 
 ```bash
-python -m eval.benchmark
+python -m issuepilot.eval.benchmark
 ```
 
 Result:

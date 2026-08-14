@@ -265,7 +265,7 @@ Latest known benchmark report:
 Command:
 
 ```powershell
-python -m eval.ablation
+python -m issuepilot.eval.ablation
 ```
 
 Latest known result:
@@ -295,7 +295,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\run_llm_smoke.ps1
 It prompts for the DeepSeek key, sets env only in the script process, runs:
 
 ```powershell
-python -m eval.llm_smoke --task benchmark/tasks/answer-001.yaml
+python -m issuepilot.eval.llm_smoke --task benchmark/tasks/answer-001.yaml
 ```
 
 Then removes the key.
@@ -351,19 +351,19 @@ Current suite:
 Run benchmark:
 
 ```powershell
-python -m eval.benchmark
+python -m issuepilot.eval.benchmark
 ```
 
 Run locator ablation:
 
 ```powershell
-python -m eval.ablation
+python -m issuepilot.eval.ablation
 ```
 
 Run patch repair ablation:
 
 ```powershell
-python -m eval.repair_ablation --task-ids answer-001 parser-001
+python -m issuepilot.eval.repair_ablation --task-ids answer-001 parser-001
 ```
 
 Run DeepSeek-backed patch repair ablation safely:
@@ -480,7 +480,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\run_llm_smoke_suite.ps1 -MaxR
 Run a patch-file task manually:
 
 ```powershell
-python -m core.runner `
+python -m issuepilot.core.runner `
   --issue-id local-001 `
   --issue-title "Fix failing behavior" `
   --issue-body "Expected behavior: describe the acceptance criteria." `
@@ -493,7 +493,7 @@ python -m core.runner `
 Create a local PR-ready branch artifact from an already modified git repository:
 
 ```powershell
-python -m core.git_workspace `
+python -m issuepilot.core.git_workspace `
   --repo-path path/to/repo `
   --issue-id local-001 `
   --pr-title "Fix issue" `

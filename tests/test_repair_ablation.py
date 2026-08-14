@@ -6,7 +6,7 @@ import shutil
 import unittest
 from pathlib import Path
 
-from eval.repair_ablation import run_repair_ablation
+from issuepilot.eval.repair_ablation import run_repair_ablation
 
 
 class RepairAblationTest(unittest.TestCase):

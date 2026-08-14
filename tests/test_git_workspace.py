@@ -10,7 +10,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from core.git_workspace import (
+from issuepilot.core.git_workspace import (
     GitWorkspaceError,
     create_pr_ready_branch,
     main,

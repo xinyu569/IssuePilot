@@ -4,9 +4,8 @@ import os
 import unittest
 from unittest.mock import Mock, patch
 
-from agents.reviewer import _build_llm_prompt
-from agents.reviewer import reviewer
-from core.state import AgentState
+from issuepilot.agents.reviewer import _build_llm_prompt, reviewer
+from issuepilot.core.state import AgentState
 
 
 class ReviewerModeTest(unittest.TestCase):
@@ -43,7 +42,7 @@ class ReviewerModeTest(unittest.TestCase):
   "retry_instruction": ""
 }"""
 
-        with patch("agents.reviewer.LLMClient.from_env", return_value=fake_client):
+        with patch("issuepilot.agents.reviewer.LLMClient.from_env", return_value=fake_client):
             reviewer(state)
 
         self.assertTrue(state.review_passed)

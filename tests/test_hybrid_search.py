@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from search.hybrid_search import hybrid_search
+from issuepilot.search.hybrid_search import hybrid_search
 
 
 class HybridSearchTest(unittest.TestCase):

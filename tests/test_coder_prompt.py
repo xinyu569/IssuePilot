@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import unittest
 
-from agents.coder import _build_llm_prompt
-from core.state import AgentState
+from issuepilot.agents.coder import _build_llm_prompt
+from issuepilot.core.state import AgentState
 
 
 class CoderPromptTest(unittest.TestCase):

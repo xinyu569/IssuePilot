@@ -5,9 +5,9 @@ import shutil
 import unittest
 from pathlib import Path
 
-from eval.benchmark import run_benchmark
-from eval.ablation import run_ablation
-from eval.task import load_task
+from issuepilot.eval.ablation import run_ablation
+from issuepilot.eval.benchmark import run_benchmark
+from issuepilot.eval.task import load_task
 
 
 class BenchmarkTest(unittest.TestCase):

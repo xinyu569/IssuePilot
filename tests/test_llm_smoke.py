@@ -6,7 +6,7 @@ import shutil
 import unittest
 from pathlib import Path
 
-from eval.llm_smoke import run_llm_smoke
+from issuepilot.eval.llm_smoke import run_llm_smoke
 
 
 class LLMSmokeTest(unittest.TestCase):

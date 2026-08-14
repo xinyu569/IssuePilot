@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from agents.reviewer_schema import ReviewerSchemaError, validate_reviewer_output
+from issuepilot.agents.reviewer_schema import ReviewerSchemaError, validate_reviewer_output
 
 
 class ReviewerSchemaTest(unittest.TestCase):

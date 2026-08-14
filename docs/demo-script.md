@@ -49,7 +49,7 @@ Explain:
 Run:
 
 ```powershell
-python -m eval.benchmark
+python -m issuepilot.eval.benchmark
 ```
 
 Latest report:
@@ -108,7 +108,7 @@ This is not just a toy task. It preserves real issue metadata, a real merged PR,
 Run:
 
 ```powershell
-python -m eval.ablation
+python -m issuepilot.eval.ablation
 ```
 
 Latest report:
@@ -255,7 +255,7 @@ Explain:
 Successful runs can optionally prepare PR-ready artifacts:
 
 ```powershell
-python -m core.runner `
+python -m issuepilot.core.runner `
   --issue-id local-001 `
   --issue-title "Fix issue" `
   --issue-body "Expected behavior: ..." `

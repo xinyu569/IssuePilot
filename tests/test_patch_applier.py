@@ -5,8 +5,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from core.patch_applier import patch_applier
-from core.state import AgentState
+from issuepilot.core.patch_applier import patch_applier
+from issuepilot.core.state import AgentState
 
 
 class PatchApplierTest(unittest.TestCase):
@@ -162,7 +162,10 @@ index 1111111..2222222 100644
         self.assertEqual(state.patch_repair_types, ["unique_deleted_line_fuzzy"])
         self.assertEqual(state.changed_files, ["robotparser.py"])
         self.assertIn("unique deleted-line fuzzy matching", state.patch_repair_warning or "")
-        self.assertIn('self.path = path if path == "*" else quote(path)', (self.repo / "robotparser.py").read_text(encoding="utf-8"))
+        self.assertIn(
+            'self.path = path if path == "*" else quote(path)',
+            (self.repo / "robotparser.py").read_text(encoding="utf-8"),
+        )
         self.assertIn("diff --git a/robotparser.py b/robotparser.py", state.patch)
 
     def test_fuzzy_apply_rejects_non_unique_deleted_lines(self) -> None:

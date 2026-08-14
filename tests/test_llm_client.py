@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import unittest
 
-from core.llm_client import LLMClient, LLMConfigurationError
+from issuepilot.core.llm_client import LLMClient, LLMConfigurationError
 
 
 class LLMClientTest(unittest.TestCase):

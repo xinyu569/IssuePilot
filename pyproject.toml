@@ -1,10 +1,40 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "issuepilot"
 version = "0.1.0"
 description = "Lightweight Issue-to-PR coding agent with explicit state-machine orchestration."
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "mini-swe-agent>=2",
+    "pyyaml",
+    "requests",
+    "rich",
+    "typer",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "ruff",
+]
+
+[project.scripts]
+issuepilot = "issuepilot.run.cli:app"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+issuepilot = ["config/*.yaml", "prompts/*.txt"]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = ["src"]
 testpaths = ["tests"]
