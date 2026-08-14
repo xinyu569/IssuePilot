@@ -22,14 +22,6 @@ Node = Callable[[AgentState], AgentState]
 
 
 def run(state: AgentState, *, llm_client: LLMClient | None = None) -> AgentState:
-    model_client = llm_client or LLMClient()
-    try:
-        return _run_pipeline(state, model_client)
-    finally:
-        _sync_model_usage(state, model_client)
-
-
-def _run_pipeline(state: AgentState, model_client: LLMClient) -> AgentState:
     state = _run_node(
         "Planner",
         planner,
@@ -44,6 +36,22 @@ def _run_pipeline(state: AgentState, model_client: LLMClient) -> AgentState:
         ["repo_path", "keywords", "issue_body"],
         ["candidate_files", "context_chunks", "root_cause_file"],
     )
+    state = run_prepared(state, llm_client=llm_client)
+    state = _run_reporter(state)
+    return state
+
+
+def run_prepared(state: AgentState, *, llm_client: LLMClient | None = None) -> AgentState:
+    """Run the legacy inner loop for an already planned and located task."""
+
+    model_client = llm_client if llm_client is not None else LLMClient()
+    try:
+        return _run_attempt_loop(state, model_client)
+    finally:
+        _sync_model_usage(state, model_client)
+
+
+def _run_attempt_loop(state: AgentState, model_client: LLMClient) -> AgentState:
 
     while state.retry_count < state.max_retries:
         state = _run_node(
@@ -106,8 +114,6 @@ def _run_pipeline(state: AgentState, model_client: LLMClient) -> AgentState:
             state.failure_type = infer_failure_type(state)
             break
 
-    _sync_model_usage(state, model_client)
-    state = _run_reporter(state)
     return state
 
 
