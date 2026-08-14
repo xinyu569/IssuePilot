@@ -6,7 +6,7 @@ issue_title: "parse_kv fails when values contain equals signs"
 issue_body: |
   parse_kv("TOKEN=a=b=c") raises or returns the wrong value.
   Expected behavior: split only on the first equals sign so the value remains "a=b=c".
-test_command: python -c "from parser import parse_kv; assert parse_kv('TOKEN=a=b=c') == ('TOKEN', 'a=b=c')"
+test_command: __PYTHON__ -c "from parser import parse_kv; assert parse_kv('TOKEN=a=b=c') == ('TOKEN', 'a=b=c')"
 ground_truth_files:
   - parser.py
 difficulty: easy

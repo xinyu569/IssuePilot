@@ -77,7 +77,7 @@ def _run_task(
         issue_title=task.issue_title,
         issue_body=task.issue_body,
         repo_path=str(repo_copy.resolve()),
-        test_command=task.test_command,
+        test_command=task.resolved_test_command(),
         input_patch=patch,
         coder_mode="patch_file",
         reviewer_mode=reviewer_mode,

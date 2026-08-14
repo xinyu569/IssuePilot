@@ -6,7 +6,7 @@ issue_title: "Add slugify support for punctuation and repeated separators"
 issue_body: |
   Add slugify behavior suitable for URL segments.
   Expected behavior: lowercase text, remove punctuation, collapse repeated whitespace or hyphens, and trim separators.
-test_command: python -c "from slugify import slugify; assert slugify('Hello,   World!!') == 'hello-world'; assert slugify(' Already--slug ') == 'already-slug'"
+test_command: __PYTHON__ -c "from slugify import slugify; assert slugify('Hello,   World!!') == 'hello-world'; assert slugify(' Already--slug ') == 'already-slug'"
 ground_truth_files:
   - slugify.py
 difficulty: medium

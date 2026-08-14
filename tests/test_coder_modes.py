@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -74,7 +75,7 @@ class CoderModeTest(unittest.TestCase):
             issue_title="answer should return 42",
             issue_body="Expected behavior: answer() should return 42.",
             repo_path=str(self.repo),
-            test_command='python -c "import app; assert app.answer() == 42"',
+            test_command=f'"{sys.executable}" -c "import app; assert app.answer() == 42"',
             max_retries=1,
             coder_mode=coder_mode,  # type: ignore[arg-type]
         )

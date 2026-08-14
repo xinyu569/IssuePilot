@@ -74,7 +74,7 @@ def _run_task(
         issue_body=task.issue_body,
         repo_path=str(repo_copy.resolve()),
         base_commit=task.base_commit,
-        test_command=task.test_command,
+        test_command=task.resolved_test_command(),
         input_patch=patch,
         max_retries=1 if patch else 3,
         coder_mode="patch_file" if patch else "dummy",

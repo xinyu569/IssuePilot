@@ -180,7 +180,7 @@ Current included task:
 - `parser-001`: single-file parser bug fix
 - `config-001`: cross-file config bug fix where the issue appears in `load_config` but the root cause is in an imported helper
 - `slug-001`: feature task that adds punctuation-aware slug generation
-- `stats-001`: bug-fix task with existing tests in the target repository
+- `stats-001`: bug-fix task with two collected `unittest` cases in the target repository
 - `hard-001`: intentionally incomplete hard feature task that fails tests and exercises failure attribution
 - `cpython-114310`: real CPython issue adapted to a local minimal snapshot, preserving source issue and repo metadata
 - `requests-6628`: real Requests issue/PR snapshot for `JSONDecodeError` pickle deserialization, preserving source issue and merged PR metadata
@@ -189,7 +189,7 @@ The benchmark report separates task success from expected outcome matching. This
 
 Latest deterministic benchmark:
 
-- Report: `reports/benchmark_20260506_162326`
+- Report: `reports/benchmark_20260814_162335`
 - Tasks: `8`
 - `task_success_rate = 0.875`
 - `expected_outcome_match_rate = 1.0`
@@ -198,6 +198,8 @@ Latest deterministic benchmark:
 - `root_cause_file_hit_rate = 1.0`
 - `top1_root_cause_accuracy = 1.0`
 - `real_repo_snapshot` task: `requests-6628` passed with root cause `requests/exceptions.py`
+- `stats-001` now executes two discovered tests. Earlier reports accidentally treated its pytest-style
+  functions as a passing zero-test `unittest` run and are not comparable for that task.
 
 ## Current CLI Smoke Path
 

@@ -11,7 +11,7 @@ issue_body: |
   Real Requests issue #6628 adapted to a local minimal repository.
   Invalid JSON raised through requests.exceptions.JSONDecodeError cannot survive a pickle round-trip.
   Expected behavior: JSONDecodeError should serialize and deserialize without losing the JSON-specific constructor arguments.
-test_command: python -c "import pickle, requests; error = requests.JSONDecodeError('Extra data', '{\"responseCode\":[\"706\"],\"data\":null}{\"responseCode\":[\"706\"],\"data\":null}', 36); restored = pickle.loads(pickle.dumps(error)); assert repr(error) == repr(restored)"
+test_command: __PYTHON__ -c "import pickle, requests; error = requests.JSONDecodeError('Extra data', '{\"responseCode\":[\"706\"],\"data\":null}{\"responseCode\":[\"706\"],\"data\":null}', 36); restored = pickle.loads(pickle.dumps(error)); assert repr(error) == repr(restored)"
 ground_truth_files:
   - requests/exceptions.py
 difficulty: medium

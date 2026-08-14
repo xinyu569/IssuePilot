@@ -92,7 +92,7 @@ def _run_task(
         issue_body=task.issue_body,
         repo_path=str(repo_copy.resolve()),
         base_commit=task.base_commit,
-        test_command=task.test_command,
+        test_command=task.resolved_test_command(),
         max_retries=max_retries,
         coder_mode="llm",
         reviewer_mode=reviewer_mode,

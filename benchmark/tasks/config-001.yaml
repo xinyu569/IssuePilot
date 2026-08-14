@@ -7,7 +7,7 @@ issue_body: |
   Calling load_config({"DEBUG": "false"}) returns debug=True.
   Expected behavior: string values like "false", "0", "no", and "off" should disable debug mode.
   The issue is observed through load_config, but the boolean parsing helper is shared by other callers.
-test_command: python -c "from config_loader import load_config; assert load_config({'DEBUG':'false'})['debug'] is False; assert load_config({'DEBUG':'1'})['debug'] is True"
+test_command: __PYTHON__ -c "from config_loader import load_config; assert load_config({'DEBUG':'false'})['debug'] is False; assert load_config({'DEBUG':'1'})['debug'] is True"
 ground_truth_files:
   - env_reader.py
 difficulty: medium

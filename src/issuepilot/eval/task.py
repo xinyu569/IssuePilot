@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+import shlex
+import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,6 +31,15 @@ class BenchmarkTask:
     difficulty: str = "unknown"
     task_type: str = "unknown"
     tags: list[str] = field(default_factory=list)
+
+    def resolved_test_command(self) -> str | None:
+        if self.test_command is None:
+            return None
+        if os.name == "nt":
+            python_executable = subprocess.list2cmdline([sys.executable])
+        else:
+            python_executable = shlex.quote(sys.executable)
+        return self.test_command.replace("__PYTHON__", python_executable)
 
     @classmethod
     def from_mapping(cls, data: dict[str, Any]) -> BenchmarkTask:

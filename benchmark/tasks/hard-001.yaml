@@ -7,7 +7,7 @@ issue_body: |
   evaluate("2 + 3 * 4") currently cannot handle operator precedence.
   Expected behavior: support +, -, *, /, and parentheses with normal arithmetic precedence.
   This hard task intentionally uses an incomplete patch so benchmark reports include failure attribution.
-test_command: python -c "from calculator import evaluate; assert evaluate('2 + 3 * 4') == 14; assert evaluate('(2 + 3) * 4') == 20"
+test_command: __PYTHON__ -c "from calculator import evaluate; assert evaluate('2 + 3 * 4') == 14; assert evaluate('(2 + 3) * 4') == 20"
 ground_truth_files:
   - calculator.py
 difficulty: hard

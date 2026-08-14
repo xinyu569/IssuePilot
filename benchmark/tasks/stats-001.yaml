@@ -7,7 +7,7 @@ issue_body: |
   mean([1, None, 3]) currently crashes.
   Expected behavior: ignore None values and raise ValueError when no numeric values remain.
   The repository already includes tests for the expected behavior.
-test_command: python -m unittest discover
+test_command: __PYTHON__ -m unittest discover
 ground_truth_files:
   - stats.py
 difficulty: medium

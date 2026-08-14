@@ -28,6 +28,7 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(task.repo, "examples/answer-repo")
         self.assertEqual(task.ground_truth_files, ["app.py"])
         self.assertIn("Expected behavior", task.issue_body)
+        self.assertNotIn("__PYTHON__", task.resolved_test_command() or "")
 
     def test_load_real_repo_snapshot_metadata(self) -> None:
         task = load_task("benchmark/tasks/requests-6628.yaml")

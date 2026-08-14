@@ -10,7 +10,7 @@ issue_body: |
   Real CPython issue adapted to a local minimal repository.
   In urllib.robotparser, the "*" path is converted to "%2A", so a later comparison against "*" never matches.
   Expected behavior: wildcard rules should match every target path after quoting.
-test_command: python -c "from robotparser import RuleLine; assert RuleLine('*', False).applies_to('/private') is True; assert RuleLine('/tmp', False).applies_to('/tmp/file') is True"
+test_command: __PYTHON__ -c "from robotparser import RuleLine; assert RuleLine('*', False).applies_to('/private') is True; assert RuleLine('/tmp', False).applies_to('/tmp/file') is True"
 ground_truth_files:
   - robotparser.py
 difficulty: medium

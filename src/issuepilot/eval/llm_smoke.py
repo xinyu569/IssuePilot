@@ -39,7 +39,7 @@ def run_llm_smoke(
         issue_title=task.issue_title,
         issue_body=task.issue_body,
         repo_path=str(repo_copy.resolve()),
-        test_command=task.test_command,
+        test_command=task.resolved_test_command(),
         max_retries=1,
         coder_mode="llm",
         reviewer_mode=reviewer_mode,

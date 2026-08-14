@@ -6,7 +6,7 @@ issue_title: "answer() returns the wrong value"
 issue_body: |
   The answer() helper currently returns 41.
   Expected behavior: answer() should return 42.
-test_command: python -c "import app; assert app.answer() == 42"
+test_command: __PYTHON__ -c "import app; assert app.answer() == 42"
 ground_truth_files:
   - app.py
 difficulty: easy
