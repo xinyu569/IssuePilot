@@ -35,7 +35,7 @@ Current produced artifacts:
 - `agents/reviewer_schema.py`: strict Reviewer output validation for the future LLM-backed Reviewer
 - `eval/ablation.py`: locator ablation runner for `keyword_only`, `keyword_symbol`, and `full`
 - `core/patch_applier.py`: patch failure taxonomy for empty patches, invalid diffs, apply-check failures, apply failures, and empty changed-file sets
-- `core/llm_client.py`: DeepSeek HTTP transport and configuration diagnostics
+- `src/issuepilot/core/models.py`: mini-swe-agent/LiteLLM model wrapper and configuration diagnostics
 - `agents/coder.py`: `dummy`, `patch_file`, and `llm` coder modes
 - `agents/coder_parser.py`: `CoderResult` parser with raw output retention and `llm_parse_error` classification
 

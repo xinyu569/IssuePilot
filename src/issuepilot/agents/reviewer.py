@@ -6,7 +6,7 @@ from typing import Any
 
 from issuepilot.agents.prompt_security import UNTRUSTED_INPUT_RULES, untrusted_block
 from issuepilot.agents.reviewer_schema import ReviewerSchemaError, validate_reviewer_output
-from issuepilot.core.llm_client import LLMClient, LLMConfigurationError, LLMTransportError
+from issuepilot.core.models import LLMClient, LLMConfigurationError, LLMTransportError
 from issuepilot.core.state import AgentState
 
 

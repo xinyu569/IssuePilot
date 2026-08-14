@@ -4,7 +4,7 @@ from importlib.resources import files
 
 from issuepilot.agents.coder_parser import CoderResult, parse_coder_output
 from issuepilot.agents.prompt_security import UNTRUSTED_INPUT_RULES, untrusted_block
-from issuepilot.core.llm_client import LLMClient, LLMConfigurationError, LLMTransportError
+from issuepilot.core.models import LLMClient, LLMConfigurationError, LLMTransportError
 from issuepilot.core.state import AgentState
 
 

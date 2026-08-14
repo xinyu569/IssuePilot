@@ -214,7 +214,7 @@ python -m issuepilot.core.runner \
   --patch-file path/to/change.diff
 ```
 
-Run with the DeepSeek-backed LLM coder:
+Run with any LiteLLM-supported model:
 
 ```bash
 python -m issuepilot.core.runner --issue-title "Fix issue" --repo-path path/to/repo --coder-mode llm
@@ -223,8 +223,9 @@ python -m issuepilot.core.runner --issue-title "Fix issue" --repo-path path/to/r
 Configure:
 
 - `ISSUEPILOT_LLM_API_KEY`
-- `ISSUEPILOT_LLM_MODEL`, default `deepseek-chat`
-- `ISSUEPILOT_LLM_BASE_URL`, default `https://api.deepseek.com`
+- `ISSUEPILOT_LLM_MODEL`, default `deepseek-chat` and mapped to `deepseek/deepseek-chat`
+- `ISSUEPILOT_LLM_PROVIDER`, default `deepseek` for unqualified model names
+- `ISSUEPILOT_LLM_BASE_URL`, optional; defaults to `https://api.deepseek.com` for DeepSeek
 
 Missing configuration is reported as `llm_configuration_error`; malformed LLM JSON is reported as `llm_parse_error`.
 

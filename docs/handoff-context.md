@@ -78,13 +78,14 @@ Important modules:
 - `core/reporter.py`
   - Writes `trace.json`, `metrics.json`, `patch.diff`, `pr.md`, `report.md`
   - Optionally writes `pr_artifact.json` and `pr_artifact.md` for successful runs when `prepare_pr_artifact=True`
-- `core/llm_client.py`
-  - DeepSeek HTTP transport
+- `src/issuepilot/core/models.py`
+  - mini-swe-agent/LiteLLM model wrapper
   - Env config:
     - `ISSUEPILOT_LLM_API_KEY`
-    - `ISSUEPILOT_LLM_MODEL`, default `deepseek-chat`
-    - `ISSUEPILOT_LLM_BASE_URL`, default `https://api.deepseek.com`
-  - Only DeepSeek provider is supported
+    - `ISSUEPILOT_LLM_MODEL`, default `deepseek-chat` and mapped to `deepseek/deepseek-chat`
+    - `ISSUEPILOT_LLM_PROVIDER`, default `deepseek` for unqualified model names
+    - `ISSUEPILOT_LLM_BASE_URL`, optional with a DeepSeek-compatible default
+  - Supports any LiteLLM model name
 - `core/git_workspace.py`
   - Local Git workspace manager for PR-ready artifacts
   - Can create `issuepilot/...` branch and commit selected changed files
