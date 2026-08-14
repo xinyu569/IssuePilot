@@ -13,6 +13,7 @@ from typing import Any
 from issuepilot.agents.locator import locator
 from issuepilot.agents.planner import planner
 from issuepilot.agents.reviewer import reviewer
+from issuepilot.core.models import LLMClient
 from issuepilot.core.patch_applier import patch_applier
 from issuepilot.core.state import AgentState, ReviewerMode
 from issuepilot.core.test_runner import test_runner
@@ -90,7 +91,7 @@ def _run_task(
     state = patch_applier(state)
     if state.patch_apply_ok:
         state = test_runner(state)
-    state = reviewer(state)
+    state = reviewer(state, llm_client=LLMClient() if reviewer_mode == "llm" else None)
     runtime_sec = round(time.perf_counter() - started, 3)
 
     return {

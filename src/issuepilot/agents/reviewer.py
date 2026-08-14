@@ -10,9 +10,9 @@ from issuepilot.core.models import LLMClient, LLMConfigurationError, LLMTranspor
 from issuepilot.core.state import AgentState
 
 
-def reviewer(state: AgentState) -> AgentState:
+def reviewer(state: AgentState, *, llm_client: LLMClient | None) -> AgentState:
     if state.reviewer_mode == "llm" and state.patch_apply_ok and state.test_passed and state.changed_files:
-        return _run_llm_reviewer(state)
+        return _run_llm_reviewer(state, llm_client)
     return _run_rule_reviewer(state)
 
 
@@ -70,10 +70,11 @@ def _run_rule_reviewer(state: AgentState) -> AgentState:
     return state
 
 
-def _run_llm_reviewer(state: AgentState) -> AgentState:
+def _run_llm_reviewer(state: AgentState, llm_client: LLMClient | None) -> AgentState:
+    if llm_client is None:
+        raise ValueError("llm_client is required when reviewer_mode is 'llm'.")
     try:
-        client = LLMClient.from_env()
-        raw_output = client.complete(_build_llm_prompt(state))
+        raw_output = llm_client.complete(_build_llm_prompt(state))
         state.reviewer_raw_output = raw_output
         output = _parse_reviewer_output(raw_output)
         state.reviewer_parse_success = True

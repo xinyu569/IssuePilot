@@ -101,6 +101,8 @@ class AgentState:
     attempts: list[AttemptRecord] = field(default_factory=list)
     trajectory: list[dict[str, Any]] = field(default_factory=list)
     metrics: dict[str, Any] = field(default_factory=dict)
+    model_cost: float = 0.0
+    model_calls: int = 0
 
     # Reporter output
     report_dir: str | None = None

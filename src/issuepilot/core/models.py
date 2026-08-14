@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
-os.environ.setdefault("MSWEA_SILENT_STARTUP", "1")
-
-from minisweagent import Model  # noqa: E402
-from minisweagent.models import get_model  # noqa: E402
-from minisweagent.models.litellm_textbased_model import LitellmTextbasedModel  # noqa: E402
+if TYPE_CHECKING:
+    from minisweagent import Model
+else:
+    Model = Any
 
 
 class LLMConfigurationError(RuntimeError):
@@ -19,26 +18,15 @@ class LLMTransportError(RuntimeError):
     pass
 
 
-class SingleTurnLitellmModel(LitellmTextbasedModel):
-    """LiteLLM-backed mini model that returns text without requiring a bash action."""
-
-    def _parse_actions(self, response: Any) -> list[dict]:
-        return []
-
-
-@dataclass
-class LLMClient:
-    provider: str
-    model: str
+@dataclass(frozen=True)
+class ModelConfig:
+    model_name: str
     api_key: str
     base_url: str | None
     timeout_sec: int
-    _model: Model = field(repr=False)
-    cost: float = 0.0
-    n_calls: int = 0
 
     @classmethod
-    def from_env(cls) -> LLMClient:
+    def from_env(cls) -> ModelConfig:
         provider = os.environ.get("ISSUEPILOT_LLM_PROVIDER", "deepseek").strip()
         input_model = os.environ.get("ISSUEPILOT_LLM_MODEL", "deepseek-chat").strip()
         api_key = os.environ.get("ISSUEPILOT_LLM_API_KEY", "").strip()
@@ -51,34 +39,130 @@ class LLMClient:
         resolved_provider = model_name.split("/", 1)[0] if "/" in model_name else provider
         configured_base_url = os.environ.get("ISSUEPILOT_LLM_BASE_URL", "").strip()
         base_url = configured_base_url or ("https://api.deepseek.com" if resolved_provider == "deepseek" else None)
-        timeout_sec = _timeout_from_env()
-
-        model_kwargs: dict[str, Any] = {
-            "api_key": api_key,
-            "temperature": 0,
-            "timeout": timeout_sec,
-        }
-        if base_url:
-            model_kwargs["api_base"] = base_url.rstrip("/")
-
-        config = {
-            "model_name": model_name,
-            "model_class": "issuepilot.core.models.SingleTurnLitellmModel",
-            "model_kwargs": model_kwargs,
-        }
-        try:
-            model = get_model(config=config)
-        except Exception as exc:
-            raise LLMConfigurationError(f"Invalid LiteLLM model configuration: {exc}") from exc
-
         return cls(
-            provider=resolved_provider,
-            model=model_name,
+            model_name=model_name,
             api_key=api_key,
             base_url=base_url.rstrip("/") if base_url else None,
-            timeout_sec=timeout_sec,
-            _model=model,
+            timeout_sec=_timeout_from_env(),
         )
+
+
+@dataclass
+class ModelUsage:
+    cost: float = 0.0
+    n_calls: int = 0
+
+    def record(self, message: dict[str, Any]) -> None:
+        self.cost += float(message.get("extra", {}).get("cost", 0.0))
+        self.n_calls += 1
+
+
+class UsageTrackingModel:
+    """Transparent single-turn proxy that records successful model queries."""
+
+    def __init__(self, model: Model, usage: ModelUsage) -> None:
+        self._model = model
+        self._usage = usage
+
+    def query(self, messages: list[dict[str, str]], **kwargs: Any) -> dict:
+        response = self._model.query(messages, **kwargs)
+        self._usage.record(response)
+        return response
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._model, name)
+
+
+def build_model(
+    config: ModelConfig,
+    *,
+    single_turn: bool = False,
+    usage: ModelUsage | None = None,
+) -> Model:
+    model_kwargs: dict[str, Any] = {
+        "api_key": config.api_key,
+        "temperature": 0,
+        "timeout": config.timeout_sec,
+    }
+    if config.base_url:
+        model_kwargs["api_base"] = config.base_url
+
+    mini_config: dict[str, Any] = {
+        "model_name": config.model_name,
+        "model_kwargs": model_kwargs,
+    }
+    if single_turn:
+        mini_config["model_class"] = "issuepilot.core.single_turn_model.SingleTurnLitellmModel"
+
+    try:
+        model = _get_model(config=mini_config)
+    except Exception as exc:
+        raise LLMConfigurationError(f"Invalid LiteLLM model configuration: {exc}") from exc
+    return UsageTrackingModel(model, usage) if usage is not None else model
+
+
+class LLMClient:
+    """Model owner scoped to one runner or engine execution.
+
+    Do not reuse an instance across runs. In particular, a lazy configuration
+    error is cached so every model request in the same run fails consistently.
+
+    Single-turn calls are recorded in ``usage``. Multi-turn agents own their
+    accounting through ``DefaultAgent.cost`` and ``DefaultAgent.n_calls`` and
+    therefore receive an unwrapped model to avoid double counting.
+    """
+
+    def __init__(self, config: ModelConfig | None = None, *, usage: ModelUsage | None = None) -> None:
+        self._config = config
+        self._config_error: LLMConfigurationError | None = None
+        self._usage = usage or ModelUsage()
+        self._single_turn_model: Model | None = None
+        self._multi_turn_model: Model | None = None
+
+    @classmethod
+    def from_env(cls) -> LLMClient:
+        return cls(ModelConfig.from_env())
+
+    @property
+    def config(self) -> ModelConfig:
+        if self._config_error is not None:
+            raise self._config_error
+        if self._config is None:
+            try:
+                self._config = ModelConfig.from_env()
+            except LLMConfigurationError as exc:
+                self._config_error = exc
+                raise
+        return self._config
+
+    @property
+    def usage(self) -> ModelUsage:
+        return self._usage
+
+    @property
+    def cost(self) -> float:
+        return self._usage.cost
+
+    @property
+    def n_calls(self) -> int:
+        return self._usage.n_calls
+
+    def get_model(self, *, single_turn: bool = False) -> Model:
+        if single_turn:
+            if self._single_turn_model is None:
+                self._single_turn_model = build_model(
+                    self.config,
+                    single_turn=True,
+                    usage=self._usage,
+                )
+            return self._single_turn_model
+
+        if self._multi_turn_model is None:
+            self._multi_turn_model = build_model(
+                self.config,
+                single_turn=False,
+            )
+        return self._multi_turn_model
 
     def complete(self, prompt: str) -> str:
         messages = [
@@ -86,17 +170,22 @@ class LLMClient:
             {"role": "user", "content": prompt},
         ]
         try:
-            response = self._model.query(messages)
+            response = self.get_model(single_turn=True).query(messages)
             content = response.get("content")
             if not isinstance(content, str):
                 raise TypeError("LiteLLM response message does not contain string content.")
-            response_cost = float(response.get("extra", {}).get("cost", 0.0))
+        except LLMConfigurationError:
+            raise
         except Exception as exc:
             raise LLMTransportError(f"LiteLLM request failed: {exc}") from exc
-
-        self.cost += response_cost
-        self.n_calls += 1
         return content
+
+
+def _get_model(*, config: dict[str, Any]) -> Model:
+    os.environ.setdefault("MSWEA_SILENT_STARTUP", "1")
+    from minisweagent.models import get_model
+
+    return get_model(config=config)
 
 
 def _timeout_from_env() -> int:

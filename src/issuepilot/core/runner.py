@@ -12,6 +12,7 @@ from issuepilot.agents.coder import coder
 from issuepilot.agents.locator import locator
 from issuepilot.agents.planner import planner
 from issuepilot.agents.reviewer import reviewer
+from issuepilot.core.models import LLMClient
 from issuepilot.core.patch_applier import patch_applier
 from issuepilot.core.reporter import reporter
 from issuepilot.core.state import AgentState, infer_failure_type, record_attempt
@@ -20,7 +21,15 @@ from issuepilot.core.test_runner import test_runner
 Node = Callable[[AgentState], AgentState]
 
 
-def run(state: AgentState) -> AgentState:
+def run(state: AgentState, *, llm_client: LLMClient | None = None) -> AgentState:
+    model_client = llm_client or LLMClient()
+    try:
+        return _run_pipeline(state, model_client)
+    finally:
+        _sync_model_usage(state, model_client)
+
+
+def _run_pipeline(state: AgentState, model_client: LLMClient) -> AgentState:
     state = _run_node(
         "Planner",
         planner,
@@ -39,7 +48,7 @@ def run(state: AgentState) -> AgentState:
     while state.retry_count < state.max_retries:
         state = _run_node(
             "Coder",
-            coder,
+            lambda current: coder(current, llm_client=model_client),
             state,
             [
                 "intent",
@@ -79,7 +88,7 @@ def run(state: AgentState) -> AgentState:
         )
         state = _run_node(
             "Reviewer",
-            reviewer,
+            lambda current: reviewer(current, llm_client=model_client),
             state,
             ["patch", "acceptance_criteria", "context_chunks", "test_passed", "test_stdout", "test_stderr"],
             ["review_passed", "review_reason", "retry_instruction"],
@@ -97,8 +106,14 @@ def run(state: AgentState) -> AgentState:
             state.failure_type = infer_failure_type(state)
             break
 
+    _sync_model_usage(state, model_client)
     state = _run_reporter(state)
     return state
+
+
+def _sync_model_usage(state: AgentState, model_client: LLMClient) -> None:
+    state.model_cost = model_client.cost
+    state.model_calls = model_client.n_calls
 
 
 def _run_node(

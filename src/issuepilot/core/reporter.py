@@ -61,6 +61,8 @@ def build_metrics(state: AgentState) -> dict[str, Any]:
         "candidate_file_count": len(state.candidate_files),
         "changed_file_count": len(state.changed_files),
         "test_duration_sec": state.test_duration_sec,
+        "model_cost": state.model_cost,
+        "model_calls": state.model_calls,
     }
 
 

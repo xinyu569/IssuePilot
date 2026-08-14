@@ -8,7 +8,7 @@ from issuepilot.core.models import LLMClient, LLMConfigurationError, LLMTranspor
 from issuepilot.core.state import AgentState
 
 
-def coder(state: AgentState) -> AgentState:
+def coder(state: AgentState, *, llm_client: LLMClient | None) -> AgentState:
     if state.coder_mode == "patch_file":
         state.patch = state.input_patch or ""
         state.coder_parse_success = True
@@ -24,7 +24,7 @@ def coder(state: AgentState) -> AgentState:
         state.coder_contract_exact = True
         _apply_default_pr(state)
     elif state.coder_mode == "llm":
-        _run_llm_coder(state)
+        _run_llm_coder(state, llm_client)
     else:
         state.patch = ""
         _apply_default_pr(state)
@@ -46,10 +46,11 @@ def _apply_default_pr(state: AgentState) -> None:
     )
 
 
-def _run_llm_coder(state: AgentState) -> None:
+def _run_llm_coder(state: AgentState, llm_client: LLMClient | None) -> None:
+    if llm_client is None:
+        raise ValueError("llm_client is required when coder_mode is 'llm'.")
     try:
-        client = LLMClient.from_env()
-        raw_output = client.complete(_build_llm_prompt(state))
+        raw_output = llm_client.complete(_build_llm_prompt(state))
     except LLMConfigurationError as exc:
         state.patch = ""
         state.coder_parse_success = False

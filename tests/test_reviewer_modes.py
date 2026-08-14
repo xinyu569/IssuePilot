@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import os
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from issuepilot.agents.reviewer import _build_llm_prompt, reviewer
+from issuepilot.core.models import LLMClient
 from issuepilot.core.state import AgentState
 
 
@@ -14,7 +15,7 @@ class ReviewerModeTest(unittest.TestCase):
         try:
             state = self._reviewable_state()
 
-            reviewer(state)
+            reviewer(state, llm_client=LLMClient())
         finally:
             if old_key is not None:
                 os.environ["ISSUEPILOT_LLM_API_KEY"] = old_key
@@ -42,8 +43,7 @@ class ReviewerModeTest(unittest.TestCase):
   "retry_instruction": ""
 }"""
 
-        with patch("issuepilot.agents.reviewer.LLMClient.from_env", return_value=fake_client):
-            reviewer(state)
+        reviewer(state, llm_client=fake_client)
 
         self.assertTrue(state.review_passed)
         self.assertTrue(state.reviewer_parse_success)
@@ -56,7 +56,7 @@ class ReviewerModeTest(unittest.TestCase):
         state.test_passed = False
         state.test_stderr = "AssertionError"
 
-        reviewer(state)
+        reviewer(state, llm_client=None)
 
         self.assertFalse(state.review_passed)
         self.assertEqual(state.failure_type, "test_failure")

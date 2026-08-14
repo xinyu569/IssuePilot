@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -69,6 +70,65 @@ class CoderModeTest(unittest.TestCase):
             if old_key is not None:
                 os.environ["ISSUEPILOT_LLM_API_KEY"] = old_key
 
+    def test_runner_reuses_client_and_reports_model_usage(self) -> None:
+        state = self._state(coder_mode="llm")
+        state.reviewer_mode = "llm"
+        client = _FakeLLMClient(
+            [
+                json.dumps(
+                    {
+                        "patch": (
+                            "diff --git a/app.py b/app.py\n"
+                            "--- a/app.py\n"
+                            "+++ b/app.py\n"
+                            "@@ -1,2 +1,2 @@\n"
+                            " def answer():\n"
+                            "-    return 41\n"
+                            "+    return 42\n"
+                        ),
+                        "pr_title": "Fix answer",
+                        "pr_body": "## Summary\n- Return 42.",
+                    }
+                ),
+                json.dumps(
+                    {
+                        "passed": True,
+                        "criteria_results": [
+                            {
+                                "criterion": "answer returns 42",
+                                "satisfied": True,
+                                "evidence": "Patch and tests pass.",
+                                "reason": "Acceptance criterion is satisfied.",
+                            }
+                        ],
+                        "risk_files": ["app.py"],
+                        "blocking_issues": [],
+                        "failure_type": "none",
+                        "retry_instruction": "",
+                    }
+                ),
+            ]
+        )
+
+        final_state = run(state, llm_client=client)  # type: ignore[arg-type]
+
+        self.assertEqual(final_state.status, "success")
+        self.assertEqual(client.n_calls, 2)
+        self.assertEqual(final_state.model_calls, 2)
+        self.assertEqual(final_state.model_cost, 0.2)
+        self.assertEqual(final_state.metrics["model_calls"], 2)
+        self.assertEqual(final_state.metrics["model_cost"], 0.2)
+
+    def test_runner_preserves_model_usage_when_a_node_raises(self) -> None:
+        state = self._state(coder_mode="llm")
+        client = _FailingLLMClient()
+
+        with self.assertRaisesRegex(RuntimeError, "model crashed"):
+            run(state, llm_client=client)  # type: ignore[arg-type]
+
+        self.assertEqual(state.model_calls, 1)
+        self.assertEqual(state.model_cost, 0.1)
+
     def _state(self, coder_mode: str) -> AgentState:
         return AgentState(
             issue_id=f"coder-{coder_mode}",
@@ -79,6 +139,28 @@ class CoderModeTest(unittest.TestCase):
             max_retries=1,
             coder_mode=coder_mode,  # type: ignore[arg-type]
         )
+
+
+class _FakeLLMClient:
+    def __init__(self, responses: list[str]) -> None:
+        self._responses = iter(responses)
+        self.cost = 0.0
+        self.n_calls = 0
+
+    def complete(self, _prompt: str) -> str:
+        self.cost += 0.1
+        self.n_calls += 1
+        return next(self._responses)
+
+
+class _FailingLLMClient:
+    cost = 0.0
+    n_calls = 0
+
+    def complete(self, _prompt: str) -> str:
+        self.cost += 0.1
+        self.n_calls += 1
+        raise RuntimeError("model crashed")
 
 
 if __name__ == "__main__":
