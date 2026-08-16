@@ -10,7 +10,7 @@ from typing import Any
 
 from minisweagent.models.test_models import DeterministicModel, make_output
 
-from issuepilot.core.mini_runner import run_mini
+from issuepilot.core.mini_runner import MiniRunPolicy, _engine_input, run_mini
 from issuepilot.core.state import AgentState
 from issuepilot.engines.mini_engine import MiniEngine
 
@@ -126,6 +126,38 @@ class MiniRunnerTest(unittest.TestCase):
         self.assertEqual(len(final_state.attempts), 1)
         self.assertEqual(final_state.model_calls, 2)
         self.assertAlmostEqual(final_state.model_cost, 0.2)
+
+    def test_baseline_policy_leaves_shared_prompt_context_empty(self) -> None:
+        state = self._state(expected=42)
+        state.acceptance_criteria = ["answer returns 42"]
+        state.context_chunks = [{"file": "app.py", "content": "return 41"}]
+
+        task = _engine_input(state, None, include_context=MiniRunPolicy(use_locator=False).use_locator)
+
+        self.assertEqual(task.acceptance_criteria, [])
+        self.assertEqual(task.context_chunks, [])
+
+    def test_patch_only_evaluation_does_not_report_tests_as_passed(self) -> None:
+        model = DeterministicModel(
+            outputs=[
+                make_output("implement", [{"command": _write_answer_and_patch(42)}], 0.1),
+                make_output("submit", [{"command": _SUBMIT}], 0.1),
+            ]
+        )
+        engine = MiniEngine(llm_client=_FakeModelClient(model))  # type: ignore[arg-type]
+        state = self._state(expected=42)
+        state.test_command = None
+
+        final_state = run_mini(
+            state,
+            engine,
+            policy=MiniRunPolicy(use_reviewer=False, require_tests=False),
+        )
+
+        self.assertEqual(final_state.status, "success")
+        self.assertFalse(final_state.test_passed)
+        self.assertFalse(final_state.test_evidence["test_executed"])  # type: ignore[index]
+        self.assertEqual(final_state.test_evidence["verification_scope"], "patch_only")  # type: ignore[index]
 
     def test_reviewer_overshoot_is_recorded_then_stops_the_run(self) -> None:
         model = DeterministicModel(

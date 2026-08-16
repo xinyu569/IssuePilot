@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -18,18 +19,31 @@ from issuepilot.search.file_access import EnvFileAccess, FileAccess, HostFileAcc
 StateNode = Callable[[AgentState], AgentState]
 
 
+@dataclass(frozen=True)
+class MiniRunPolicy:
+    """Outer-loop switches used by controlled ablation variants."""
+
+    use_locator: bool = True
+    use_reviewer: bool = True
+    allow_retry: bool = True
+    require_tests: bool = True
+
+
 def run_mini(
     state: AgentState,
     engine: MiniEngine,
     *,
     file_access: FileAccess | None = None,
     max_cost: float | None = None,
+    policy: MiniRunPolicy | None = None,
 ) -> AgentState:
     """Run the P2 outer loop around a resumable MiniEngine session."""
 
     if max_cost is not None and max_cost <= 0:
         raise ValueError("max_cost must be greater than zero.")
 
+    policy = policy or MiniRunPolicy()
+    tests_required = policy.require_tests or bool(state.test_command)
     trajectory_cursor = 0
     try:
         state = _run_outer_node("Planner", planner, state)
@@ -41,12 +55,13 @@ def run_mini(
             state.patch_error_detail = baseline_error
             return _report(state)
 
-        access = file_access or (
-            HostFileAccess(state.repo_path)
-            if engine.environment_kind == "local"
-            else EnvFileAccess(environment, workdir=engine.workdir)
-        )
-        state = _run_outer_node("Locator", lambda current: locator(current, file_access=access), state)
+        if policy.use_locator:
+            access = file_access or (
+                HostFileAccess(state.repo_path)
+                if engine.environment_kind == "local"
+                else EnvFileAccess(environment, workdir=engine.workdir)
+            )
+            state = _run_outer_node("Locator", lambda current: locator(current, file_access=access), state)
 
         feedback: str | None = None
         while state.retry_count < state.max_retries:
@@ -55,7 +70,7 @@ def run_mini(
                 break
             if max_cost is not None:
                 engine.set_cost_limit(max_cost - engine.model_client.cost)
-            task = _engine_input(state, feedback)
+            task = _engine_input(state, feedback, include_context=policy.use_locator)
             result = engine.run(task)
             state.engine_exit_status = result.exit_status
             state.patch = result.patch
@@ -76,16 +91,26 @@ def run_mini(
                 break
 
             result = engine.verify(task, result)
-            _apply_test_evidence(state, result)
+            _apply_test_evidence(state, result, require_tests=tests_required)
             if _cost_limit_reached(state, max_cost):
                 _mark_cost_limit(state, max_cost)
                 record_attempt(state)
                 break
-            state = _run_outer_node(
-                "Reviewer",
-                lambda current: reviewer(current, llm_client=engine.model_client),
-                state,
-            )
+            if policy.use_reviewer:
+                state = _run_outer_node(
+                    "Reviewer",
+                    lambda current: reviewer(
+                        current,
+                        llm_client=engine.model_client,
+                        require_tests=tests_required,
+                    ),
+                    state,
+                )
+            else:
+                state.review_passed = state.patch_apply_ok and (
+                    state.test_passed or not tests_required
+                )
+                state.review_reason = "Reviewer disabled by evaluation policy."
             _sync_model_usage(state, engine, result)
             if _cost_limit_reached(state, max_cost):
                 _mark_cost_limit(state, max_cost)
@@ -94,11 +119,16 @@ def run_mini(
             if state.failure_type == "cost_limit":
                 break
 
-            if state.patch_apply_ok and state.test_passed and state.review_passed:
+            tests_satisfied = state.test_passed or not tests_required
+            if state.patch_apply_ok and tests_satisfied and state.review_passed:
                 state.status = "success"
                 state.failure_type = None
                 break
 
+            if not policy.allow_retry:
+                state.status = "failed"
+                state.failure_type = infer_failure_type(state)
+                break
             state.retry_count += 1
             if state.retry_count >= state.max_retries:
                 state.status = "max_retry"
@@ -111,12 +141,17 @@ def run_mini(
         engine.close()
 
 
-def _engine_input(state: AgentState, feedback: str | None) -> EngineInput:
+def _engine_input(
+    state: AgentState,
+    feedback: str | None,
+    *,
+    include_context: bool = True,
+) -> EngineInput:
     return EngineInput(
         issue_title=state.issue_title,
         issue_body=state.issue_body,
-        acceptance_criteria=list(state.acceptance_criteria),
-        context_chunks=[dict(chunk) for chunk in state.context_chunks],
+        acceptance_criteria=list(state.acceptance_criteria) if include_context else [],
+        context_chunks=[dict(chunk) for chunk in state.context_chunks] if include_context else [],
         repo_path=state.repo_path,
         workdir=state.workdir,
         test_command=state.test_command,
@@ -124,8 +159,17 @@ def _engine_input(state: AgentState, feedback: str | None) -> EngineInput:
     )
 
 
-def _apply_test_evidence(state: AgentState, result: EngineResult) -> None:
+def _apply_test_evidence(
+    state: AgentState,
+    result: EngineResult,
+    *,
+    require_tests: bool = True,
+) -> None:
     evidence = result.test_evidence or {}
+    if not require_tests and not evidence.get("test_command"):
+        evidence["test_executed"] = False
+        evidence["verification_scope"] = "patch_only"
+        evidence["test_passed"] = False
     state.test_evidence = evidence
     state.patch_apply_ok = bool(evidence.get("patch_apply_ok"))
     state.test_passed = bool(evidence.get("test_passed"))

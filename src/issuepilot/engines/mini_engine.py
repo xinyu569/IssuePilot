@@ -34,6 +34,7 @@ class MiniEngine:
         environment: EnvironmentKind = "local",
         environment_options: dict[str, Any] | None = None,
         agent_options: dict[str, Any] | None = None,
+        config_name: str = "agent.yaml",
         trace_callback: TraceCallback | None = None,
     ) -> None:
         if environment not in {"local", "docker"}:
@@ -42,6 +43,7 @@ class MiniEngine:
         self._environment_kind = environment
         self._environment_options = deepcopy(environment_options or {})
         self._agent_options = deepcopy(agent_options or {})
+        self._config_name = config_name
         self._trace_callback = trace_callback
         self._agent: IssuePilotAgent | None = None
         self._environment: Environment | None = None
@@ -62,7 +64,7 @@ class MiniEngine:
             raise
 
     def _start(self, task: EngineInput) -> EngineResult:
-        config = _load_agent_config()
+        config = _load_agent_config(self._config_name)
         environment = self._ensure_environment(task.repo_path, task.workdir, config["environment"])
         model = self._model_client.get_model(single_turn=False, model_settings=config["model"])
         agent_config = deepcopy(config["agent"])
@@ -95,7 +97,7 @@ class MiniEngine:
         """Create the environment before Locator so EnvFileAccess can share it."""
 
         self.close()
-        environment_config = _load_agent_config()["environment"]
+        environment_config = _load_agent_config(self._config_name)["environment"]
         return self._ensure_environment(repo_path, workdir, environment_config)
 
     @property
@@ -212,8 +214,10 @@ class MiniEngine:
         return self._environment
 
 
-def _load_agent_config() -> dict[str, dict[str, Any]]:
-    content = files("issuepilot.config").joinpath("agent.yaml").read_text(encoding="utf-8")
+def _load_agent_config(config_name: str = "agent.yaml") -> dict[str, dict[str, Any]]:
+    if not config_name.endswith(".yaml") or "/" in config_name or "\\" in config_name:
+        raise ValueError("MiniEngine config_name must name a packaged YAML file.")
+    content = files("issuepilot.config").joinpath(config_name).read_text(encoding="utf-8")
     config = yaml.safe_load(content)
     required_sections = ("agent", "environment", "model")
     if not isinstance(config, dict) or not all(isinstance(config.get(key), dict) for key in required_sections):

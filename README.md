@@ -97,7 +97,8 @@ The first working version should include:
 - Markdown report generation
 - 6-10 self-constructed benchmark tasks
 
-SWE-bench Lite support is planned as a later compatibility layer after the local benchmark runner is stable.
+SWE-bench Lite and Verified runs are supported through a resumable, budget-gated evaluation adapter. Real model and
+official harness runs remain explicit operator actions rather than CI jobs.
 
 ## Current Status
 
@@ -143,11 +144,12 @@ Completed:
 - GitHub analysis defaults to dry-run and emits a hash-bound publication artifact
 - Publication blocks secrets, unsafe paths, binary patches, and `.github/workflows/` changes
 - GitHub Actions separates token-free analysis from opt-in, least-privilege publishing
+- SWE-bench evaluation emits official JSON/JSONL predictions, keeps official resolution verdicts fail-closed, and
+  supports four prompt-controlled ablation variants plus separately scored Reviewer rejection patches
 
 Not implemented yet:
 
 - Coder ablation runner
-- SWE-bench evaluation integration
 - GitHub App authentication
 
 ## Local Benchmark
@@ -170,6 +172,26 @@ Current included task:
 - `requests-6628`: real Requests issue/PR snapshot for `JSONDecodeError` pickle deserialization, preserving source issue and merged PR metadata
 
 The benchmark report separates task success from expected outcome matching. This keeps intended failures visible in `task_success_rate` while still proving failure attribution behaved as expected.
+
+## SWE-bench Evaluation
+
+Preview a run's upper-bound cost without loading model credentials or starting work:
+
+```bash
+python -m issuepilot.eval.swebench run \
+  --dataset SWE-bench/SWE-bench_Lite \
+  --revision <40-character-hugging-face-commit> \
+  --variant baseline \
+  --output reports/swebench/baseline \
+  --limit 20 \
+  --max-cost-per-instance 2.0 \
+  --max-total-cost 20.0
+```
+
+Add `--confirm-budget` only after reviewing the estimate. The four comparable variants are `baseline`, `locator`,
+`reviewer`, and `full`; all use the same packaged SWE-bench prompt. `resolved` remains unknown until an official
+SWE-bench harness report is explicitly imported. See [docs/evaluation.md](docs/evaluation.md) for the complete,
+two-pass scoring and resume procedure.
 
 Latest deterministic benchmark:
 

@@ -10,13 +10,19 @@ from issuepilot.core.models import LLMClient, LLMConfigurationError, LLMTranspor
 from issuepilot.core.state import AgentState
 
 
-def reviewer(state: AgentState, *, llm_client: LLMClient | None) -> AgentState:
-    if state.reviewer_mode == "llm" and state.patch_apply_ok and state.test_passed and state.changed_files:
-        return _run_llm_reviewer(state, llm_client)
-    return _run_rule_reviewer(state)
+def reviewer(
+    state: AgentState,
+    *,
+    llm_client: LLMClient | None,
+    require_tests: bool = True,
+) -> AgentState:
+    tests_satisfied = state.test_passed or not require_tests
+    if state.reviewer_mode == "llm" and state.patch_apply_ok and tests_satisfied and state.changed_files:
+        return _run_llm_reviewer(state, llm_client, require_tests=require_tests)
+    return _run_rule_reviewer(state, require_tests=require_tests)
 
 
-def _run_rule_reviewer(state: AgentState) -> AgentState:
+def _run_rule_reviewer(state: AgentState, *, require_tests: bool = True) -> AgentState:
     if not state.patch_apply_ok:
         output = _build_output(
             passed=False,
@@ -27,7 +33,7 @@ def _run_rule_reviewer(state: AgentState) -> AgentState:
             retry_instruction="Generate a valid unified diff that applies cleanly.",
             risk_files=[],
         )
-    elif not state.test_passed:
+    elif require_tests and not state.test_passed:
         output = _build_output(
             passed=False,
             criteria=state.acceptance_criteria,
@@ -50,11 +56,21 @@ def _run_rule_reviewer(state: AgentState) -> AgentState:
             risk_files=[],
         )
     else:
+        reason = (
+            "Patch application and tests passed. Semantic review is a placeholder in the MVP."
+            if require_tests
+            else "Patch application passed; no local test verdict was required for this evaluation gate."
+        )
+        evidence = (
+            "patch_apply_ok and test_passed are both true."
+            if require_tests
+            else "patch_apply_ok is true; official harness scoring remains pending."
+        )
         output = _build_output(
             passed=True,
             criteria=state.acceptance_criteria,
-            reason="Patch application and tests passed. Semantic review is a placeholder in the MVP.",
-            evidence="patch_apply_ok and test_passed are both true.",
+            reason=reason,
+            evidence=evidence,
             failure_type="none",
             retry_instruction="",
             risk_files=state.changed_files,
@@ -70,11 +86,16 @@ def _run_rule_reviewer(state: AgentState) -> AgentState:
     return state
 
 
-def _run_llm_reviewer(state: AgentState, llm_client: LLMClient | None) -> AgentState:
+def _run_llm_reviewer(
+    state: AgentState,
+    llm_client: LLMClient | None,
+    *,
+    require_tests: bool = True,
+) -> AgentState:
     if llm_client is None:
         raise ValueError("llm_client is required when reviewer_mode is 'llm'.")
     try:
-        raw_output = llm_client.complete(_build_llm_prompt(state))
+        raw_output = llm_client.complete(_build_llm_prompt(state, require_tests=require_tests))
         state.reviewer_raw_output = raw_output
         output = _parse_reviewer_output(raw_output)
         state.reviewer_parse_success = True
@@ -92,7 +113,7 @@ def _run_llm_reviewer(state: AgentState, llm_client: LLMClient | None) -> AgentS
             risk_files=state.changed_files,
         )
 
-    output = _enforce_fail_closed_gates(state, output)
+    output = _enforce_fail_closed_gates(state, output, require_tests=require_tests)
     output = validate_reviewer_output(output)
     state.reviewer_output = output
     state.review_passed = output["passed"]
@@ -123,7 +144,12 @@ def _extract_json_payload(raw_output: str) -> str:
     return stripped
 
 
-def _enforce_fail_closed_gates(state: AgentState, output: dict[str, Any]) -> dict[str, Any]:
+def _enforce_fail_closed_gates(
+    state: AgentState,
+    output: dict[str, Any],
+    *,
+    require_tests: bool = True,
+) -> dict[str, Any]:
     if not state.patch_apply_ok:
         return _build_output(
             passed=False,
@@ -134,7 +160,7 @@ def _enforce_fail_closed_gates(state: AgentState, output: dict[str, Any]) -> dic
             retry_instruction="Generate a valid unified diff that applies cleanly.",
             risk_files=[],
         )
-    if not state.test_passed:
+    if require_tests and not state.test_passed:
         return _build_output(
             passed=False,
             criteria=state.acceptance_criteria,
@@ -157,7 +183,7 @@ def _enforce_fail_closed_gates(state: AgentState, output: dict[str, Any]) -> dic
     return output
 
 
-def _build_llm_prompt(state: AgentState) -> str:
+def _build_llm_prompt(state: AgentState, *, require_tests: bool = True) -> str:
     return "\n".join(
         [
             UNTRUSTED_INPUT_RULES,
@@ -184,6 +210,7 @@ def _build_llm_prompt(state: AgentState) -> str:
             f"patch_apply_ok: {state.patch_apply_ok}",
             untrusted_block("patch_error_detail", state.patch_error_detail or "N/A"),
             f"test_command: {state.test_command or 'N/A'}",
+            f"test_evidence_required: {require_tests}",
             f"test_passed: {state.test_passed}",
             untrusted_block("test_stdout", state.test_stdout[-2000:] if state.test_stdout else "N/A"),
             untrusted_block("test_stderr", state.test_stderr[-2000:] if state.test_stderr else "N/A"),
