@@ -10,8 +10,9 @@ class EngineInput:
     issue_body: str
     acceptance_criteria: list[str]
     context_chunks: list[dict[str, Any]]
-    repo_path: str
+    repo_path: str  # Host path used by outer-loop repository access.
     test_command: str | None
+    workdir: str | None = None  # Working directory inside the selected environment.
     feedback: str | None = None
 
 

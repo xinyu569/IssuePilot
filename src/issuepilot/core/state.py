@@ -42,6 +42,7 @@ class AgentState:
     issue_title: str
     issue_body: str
     repo_path: str
+    workdir: str | None = None
     base_commit: str | None = None
     test_command: str | None = None
     input_patch: str | None = None
@@ -103,6 +104,8 @@ class AgentState:
     metrics: dict[str, Any] = field(default_factory=dict)
     model_cost: float = 0.0
     model_calls: int = 0
+    engine_exit_status: str = ""
+    test_evidence: dict[str, Any] | None = None
 
     # Reporter output
     report_dir: str | None = None

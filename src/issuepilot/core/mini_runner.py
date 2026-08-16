@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+
+from issuepilot.agents.locator import locator
+from issuepilot.agents.planner import planner
+from issuepilot.agents.reviewer import reviewer
+from issuepilot.core.reporter import reporter
+from issuepilot.core.state import AgentState, infer_failure_type, record_attempt
+from issuepilot.engines.base import EngineInput, EngineResult
+from issuepilot.engines.mini_engine import MiniEngine
+from issuepilot.engines.verification import check_clean_worktree
+from issuepilot.search.file_access import EnvFileAccess, FileAccess, HostFileAccess
+
+StateNode = Callable[[AgentState], AgentState]
+
+
+def run_mini(
+    state: AgentState,
+    engine: MiniEngine,
+    *,
+    file_access: FileAccess | None = None,
+) -> AgentState:
+    """Run the P2 outer loop around a resumable MiniEngine session."""
+
+    trajectory_cursor = 0
+    try:
+        state = _run_outer_node("Planner", planner, state)
+        environment = engine.prepare_environment(state.repo_path, workdir=state.workdir)
+        clean, baseline_error = check_clean_worktree(environment, workdir=engine.workdir)
+        if not clean:
+            state.status = "failed"
+            state.failure_type = "baseline_error"
+            state.patch_error_detail = baseline_error
+            return _report(state)
+
+        access = file_access or (
+            HostFileAccess(state.repo_path)
+            if engine.environment_kind == "local"
+            else EnvFileAccess(environment, workdir=engine.workdir)
+        )
+        state = _run_outer_node("Locator", lambda current: locator(current, file_access=access), state)
+
+        feedback: str | None = None
+        while state.retry_count < state.max_retries:
+            task = _engine_input(state, feedback)
+            result = engine.run(task)
+            state.engine_exit_status = result.exit_status
+            state.patch = result.patch
+            state.trajectory.extend(result.trajectory[trajectory_cursor:])
+            trajectory_cursor = len(result.trajectory)
+            _sync_model_usage(state, engine, result)
+
+            if result.exit_status != "Submitted":
+                state.status = "failed"
+                state.failure_type = "engine_exit"
+                state.patch_error_detail = f"MiniEngine exited with {result.exit_status or 'unknown status'}."
+                record_attempt(state)
+                break
+
+            result = engine.verify(task, result)
+            _apply_test_evidence(state, result)
+            state = _run_outer_node(
+                "Reviewer",
+                lambda current: reviewer(current, llm_client=engine.model_client),
+                state,
+            )
+            _sync_model_usage(state, engine, result)
+            record_attempt(state)
+
+            if state.patch_apply_ok and state.test_passed and state.review_passed:
+                state.status = "success"
+                state.failure_type = None
+                break
+
+            state.retry_count += 1
+            if state.retry_count >= state.max_retries:
+                state.status = "max_retry"
+                state.failure_type = infer_failure_type(state)
+                break
+            feedback = state.retry_instruction or state.review_reason or state.patch_error_detail
+
+        return _report(state)
+    finally:
+        engine.close()
+
+
+def _engine_input(state: AgentState, feedback: str | None) -> EngineInput:
+    return EngineInput(
+        issue_title=state.issue_title,
+        issue_body=state.issue_body,
+        acceptance_criteria=list(state.acceptance_criteria),
+        context_chunks=[dict(chunk) for chunk in state.context_chunks],
+        repo_path=state.repo_path,
+        workdir=state.workdir,
+        test_command=state.test_command,
+        feedback=feedback,
+    )
+
+
+def _apply_test_evidence(state: AgentState, result: EngineResult) -> None:
+    evidence = result.test_evidence or {}
+    state.test_evidence = evidence
+    state.patch_apply_ok = bool(evidence.get("patch_apply_ok"))
+    state.test_passed = bool(evidence.get("test_passed"))
+    state.test_stdout = str(evidence.get("test_stdout", ""))
+    state.test_stderr = str(evidence.get("test_stderr", ""))
+    state.test_duration_sec = float(evidence.get("test_duration_sec", 0.0))
+    state.changed_files = [str(path) for path in evidence.get("changed_files", [])]
+    state.failure_type = str(evidence["failure_type"]) if evidence.get("failure_type") else None
+    state.patch_error_detail = str(evidence.get("failure_detail", ""))
+    state.failing_tests = _extract_failing_tests(f"{state.test_stdout}\n{state.test_stderr}")
+
+
+def _sync_model_usage(state: AgentState, engine: MiniEngine, result: EngineResult) -> None:
+    state.model_cost = result.cost + engine.model_client.cost
+    state.model_calls = result.n_calls + engine.model_client.n_calls
+
+
+def _run_outer_node(name: str, node: StateNode, state: AgentState) -> AgentState:
+    started_at = datetime.now(UTC).isoformat()
+    started = time.perf_counter()
+    error: str | None = None
+    try:
+        return node(state)
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+        state.status = "failed"
+        state.failure_type = "node_error"
+        raise
+    finally:
+        state.trajectory.append(
+            {
+                "node": name,
+                "started_at": started_at,
+                "ended_at": datetime.now(UTC).isoformat(),
+                "duration_sec": round(time.perf_counter() - started, 3),
+                "error": error,
+            }
+        )
+
+
+def _report(state: AgentState) -> AgentState:
+    started_at = datetime.now(UTC).isoformat()
+    started = time.perf_counter()
+    event: dict[str, Any] = {
+        "node": "Reporter",
+        "started_at": started_at,
+        "ended_at": None,
+        "duration_sec": None,
+        "error": None,
+    }
+    state.trajectory.append(event)
+    try:
+        state = reporter(state)
+    except Exception as exc:
+        event["error"] = f"{type(exc).__name__}: {exc}"
+        raise
+    finally:
+        event["ended_at"] = datetime.now(UTC).isoformat()
+        event["duration_sec"] = round(time.perf_counter() - started, 3)
+        if state.report_dir:
+            reporter(state)
+    return state
+
+
+def _extract_failing_tests(output: str) -> list[str]:
+    return [line.strip() for line in output.splitlines() if line.strip().startswith("FAILED ")][:20]

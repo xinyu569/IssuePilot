@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Lightweight Issue-to-PR coding agent with explicit state-machine orchestration."
 requires-python = ">=3.11"
 dependencies = [
-    "mini-swe-agent>=2",
+    "mini-swe-agent>=2.4,<3",
     "pyyaml",
     "requests",
     "rich",

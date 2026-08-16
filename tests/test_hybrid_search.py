@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import unittest
 
+from issuepilot.search.file_access import HostFileAccess
 from issuepilot.search.hybrid_search import hybrid_search
 
 
 class HybridSearchTest(unittest.TestCase):
     def test_import_neighbor_can_rank_above_entrypoint(self) -> None:
         results = hybrid_search(
-            "examples/config-repo",
+            HostFileAccess("examples/config-repo"),
             ["load_config", "DEBUG", "false", "enabled", "string", "disable", "debug"],
         )
 
@@ -19,7 +20,7 @@ class HybridSearchTest(unittest.TestCase):
 
     def test_keyword_only_does_not_follow_import_neighbor(self) -> None:
         results = hybrid_search(
-            "examples/config-repo",
+            HostFileAccess("examples/config-repo"),
             ["load_config", "DEBUG", "false", "enabled", "string", "disable", "debug"],
             mode="keyword_only",
         )

@@ -845,7 +845,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "mini-swe-agent", specifier = ">=2" },
+    { name = "mini-swe-agent", specifier = ">=2.4,<3" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pytest-cov", marker = "extra == 'dev'" },
     { name = "pyyaml" },

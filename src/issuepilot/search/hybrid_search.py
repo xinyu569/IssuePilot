@@ -2,25 +2,12 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Any, Literal
 
+from issuepilot.search.file_access import FileAccess
+
 SearchMode = Literal["keyword_only", "keyword_symbol", "full"]
-
-
-_TEXT_EXTENSIONS = {
-    ".py",
-    ".js",
-    ".jsx",
-    ".ts",
-    ".tsx",
-    ".md",
-    ".toml",
-    ".yaml",
-    ".yml",
-    ".json",
-    ".txt",
-}
 
 
 @dataclass(order=True)
@@ -48,20 +35,19 @@ class SearchResult:
 
 
 def hybrid_search(
-    repo_path: str | Path,
+    file_access: FileAccess,
     keywords: list[str],
     limit: int = 12,
     mode: SearchMode = "full",
 ) -> list[SearchResult]:
-    repo = Path(repo_path)
-    if not repo.exists():
-        return []
-
     scored_results: dict[str, SearchResult] = {}
+    content_by_file: dict[str, str] = {}
     normalized_keywords = _normalize_keywords(keywords)
-    for path in _iter_text_files(repo):
-        rel = path.relative_to(repo).as_posix()
-        content = _read_text(path)
+    available_files = set(file_access.list_files())
+    for rel in sorted(available_files):
+        path = PurePosixPath(rel)
+        content = file_access.read_text(rel)
+        content_by_file[rel] = content
         symbols = _extract_symbols(path, content) if mode in ("keyword_symbol", "full") else []
         score, matched_terms = _score_document(
             rel,
@@ -81,7 +67,7 @@ def hybrid_search(
         )
 
     if mode == "full":
-        _boost_import_neighbors(repo, scored_results)
+        _boost_import_neighbors(file_access, available_files, content_by_file, scored_results)
     results = list(scored_results.values())
     return sorted(results)[:limit]
 
@@ -98,26 +84,7 @@ def _normalize_keywords(keywords: list[str]) -> list[str]:
     return normalized
 
 
-def _iter_text_files(repo: Path):
-    ignored = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build", "reports", ".tmp_tests"}
-    for path in repo.rglob("*"):
-        if not path.is_file():
-            continue
-        rel_parts = path.relative_to(repo).parts
-        if any(part in ignored for part in rel_parts):
-            continue
-        if path.suffix.lower() in _TEXT_EXTENSIONS:
-            yield path
-
-
-def _read_text(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return ""
-
-
-def _extract_symbols(path: Path, content: str) -> list[str]:
+def _extract_symbols(path: PurePosixPath, content: str) -> list[str]:
     if path.suffix != ".py":
         return []
     try:
@@ -132,7 +99,7 @@ def _extract_symbols(path: Path, content: str) -> list[str]:
     return symbols
 
 
-def _extract_local_imports(path: Path, content: str) -> list[str]:
+def _extract_local_imports(path: PurePosixPath, content: str) -> list[str]:
     if path.suffix != ".py":
         return []
     try:
@@ -149,18 +116,25 @@ def _extract_local_imports(path: Path, content: str) -> list[str]:
     return imports
 
 
-def _boost_import_neighbors(repo: Path, scored_results: dict[str, SearchResult]) -> None:
+def _boost_import_neighbors(
+    file_access: FileAccess,
+    available_files: set[str],
+    content_by_file: dict[str, str],
+    scored_results: dict[str, SearchResult],
+) -> None:
     for result in list(scored_results.values()):
-        path = repo / result.file
-        content = _read_text(path)
+        path = PurePosixPath(result.file)
+        content = content_by_file.get(result.file, "")
         for module in _extract_local_imports(path, content):
             imported_file = f"{module}.py"
-            imported_path = repo / imported_file
-            if not imported_path.exists() or imported_file == result.file:
+            if imported_file not in available_files or imported_file == result.file:
                 continue
 
-            imported_content = _read_text(imported_path)
-            imported_symbols = _extract_symbols(imported_path, imported_content)
+            imported_content = content_by_file.get(imported_file)
+            if imported_content is None:
+                imported_content = file_access.read_text(imported_file)
+                content_by_file[imported_file] = imported_content
+            imported_symbols = _extract_symbols(PurePosixPath(imported_file), imported_content)
             neighbor = scored_results.get(imported_file)
             if neighbor is None:
                 neighbor = SearchResult(

@@ -13,6 +13,7 @@ from issuepilot.agents.prompt_security import UNTRUSTED_INPUT_RULES, untrusted_b
 from issuepilot.core.models import LLMClient, ModelConfig
 from issuepilot.engines.base import EngineInput, EngineResult
 from issuepilot.engines.issuepilot_agent import IssuePilotAgent, TraceCallback
+from issuepilot.engines.verification import verify_patch
 
 EnvironmentKind = Literal["local", "docker"]
 
@@ -44,13 +45,16 @@ class MiniEngine:
         self._trace_callback = trace_callback
         self._agent: IssuePilotAgent | None = None
         self._environment: Environment | None = None
+        self._active_workdir: str | None = None
+        self._prepared_location: tuple[str, str | None] | None = None
         self._session_key: tuple[Any, ...] | None = None
 
     def run(self, task: EngineInput) -> EngineResult:
         if task.feedback is not None:
             return self._continue(task)
 
-        self.close()
+        if self._agent is not None:
+            self.close()
         try:
             return self._start(task)
         except BaseException:
@@ -59,19 +63,14 @@ class MiniEngine:
 
     def _start(self, task: EngineInput) -> EngineResult:
         config = _load_agent_config()
-        environment_config = deepcopy(config["environment"])
-        environment_config.update(self._environment_options)
-        environment_config["environment_class"] = self._environment_kind
-        environment_config["cwd"] = task.repo_path
-
-        self._environment = get_environment(environment_config)
+        environment = self._ensure_environment(task.repo_path, task.workdir, config["environment"])
         model = self._model_client.get_model(single_turn=False, model_settings=config["model"])
         agent_config = deepcopy(config["agent"])
         agent_config.update(self._agent_options)
         trajectory: list[dict[str, Any]] = []
         self._agent = IssuePilotAgent(
             model,
-            self._environment,
+            environment,
             trajectory=trajectory,
             trace_callback=self._trace_callback,
             **agent_config,
@@ -92,6 +91,33 @@ class MiniEngine:
         )
         return self._result(outcome)
 
+    def prepare_environment(self, repo_path: str, *, workdir: str | None = None) -> Environment:
+        """Create the environment before Locator so EnvFileAccess can share it."""
+
+        self.close()
+        environment_config = _load_agent_config()["environment"]
+        return self._ensure_environment(repo_path, workdir, environment_config)
+
+    @property
+    def environment(self) -> Environment:
+        if self._environment is None:
+            raise RuntimeError("MiniEngine environment has not been prepared.")
+        return self._environment
+
+    @property
+    def workdir(self) -> str:
+        if self._active_workdir is None:
+            raise RuntimeError("MiniEngine environment has not been prepared.")
+        return self._active_workdir
+
+    @property
+    def environment_kind(self) -> EnvironmentKind:
+        return self._environment_kind
+
+    @property
+    def model_client(self) -> LLMClient:
+        return self._model_client
+
     def close(self) -> None:
         if self._environment is not None:
             cleanup = getattr(self._environment, "cleanup", None)
@@ -99,7 +125,24 @@ class MiniEngine:
                 cleanup()
         self._agent = None
         self._environment = None
+        self._active_workdir = None
+        self._prepared_location = None
         self._session_key = None
+
+    def verify(self, task: EngineInput, result: EngineResult) -> EngineResult:
+        """Attach independent patch/test evidence from the active environment."""
+
+        if result.exit_status != "Submitted":
+            raise ValueError("Only a Submitted MiniEngine result can be verified.")
+        if self._session_key != _session_key(task):
+            raise ValueError("Verification input does not match the active MiniEngine session.")
+        result.test_evidence = verify_patch(
+            self.environment,
+            workdir=self.workdir,
+            patch=result.patch,
+            test_command=task.test_command,
+        )
+        return result
 
     def __enter__(self) -> MiniEngine:
         return self
@@ -126,6 +169,33 @@ class MiniEngine:
             n_calls=self._agent.n_calls,
             test_evidence=None,
         )
+
+    def _ensure_environment(
+        self,
+        repo_path: str,
+        workdir: str | None,
+        base_config: dict[str, Any],
+    ) -> Environment:
+        location = (repo_path, workdir)
+        if self._environment is not None:
+            if self._prepared_location != location:
+                raise ValueError("Prepared MiniEngine environment does not match EngineInput paths.")
+            return self._environment
+
+        environment_config = deepcopy(base_config)
+        environment_config.update(self._environment_options)
+        environment_config["environment_class"] = self._environment_kind
+        if "cwd" not in self._environment_options:
+            environment_config["cwd"] = workdir or (
+                "/testbed" if self._environment_kind == "docker" else repo_path
+            )
+        if self._environment_kind == "docker" and not environment_config.get("image"):
+            raise ValueError("Docker environment requires environment_options['image'].")
+
+        self._environment = get_environment(environment_config)
+        self._active_workdir = str(environment_config["cwd"])
+        self._prepared_location = location
+        return self._environment
 
 
 def _load_agent_config() -> dict[str, dict[str, Any]]:
@@ -159,5 +229,6 @@ def _session_key(task: EngineInput) -> tuple[Any, ...]:
         tuple(task.acceptance_criteria),
         json.dumps(task.context_chunks, ensure_ascii=False, sort_keys=True),
         task.repo_path,
+        task.workdir,
         task.test_command,
     )

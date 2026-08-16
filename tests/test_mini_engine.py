@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from minisweagent.agents.default import DefaultAgent
 from minisweagent.environments.local import LocalEnvironment
 from minisweagent.models.test_models import DeterministicModel, make_output
 
@@ -72,6 +73,32 @@ class IssuePilotAgentTest(unittest.TestCase):
                 for message in agent.messages
             )
         )
+
+    def test_matches_default_agent_exit_and_accounting_for_submission(self) -> None:
+        output = make_output(
+            "submit",
+            [{"command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && printf 'patch\\n'"}],
+            0.25,
+        )
+        default_agent = DefaultAgent(
+            DeterministicModel(outputs=[output]),
+            LocalEnvironment(cwd=str(self.repo)),
+            system_template="system",
+            instance_template="{{task}}",
+        )
+        issuepilot_agent = IssuePilotAgent(
+            DeterministicModel(outputs=[output]),
+            LocalEnvironment(cwd=str(self.repo)),
+            system_template="system",
+            instance_template="{{task}}",
+        )
+
+        default_result = default_agent.run("fix task")
+        issuepilot_result = issuepilot_agent.run("fix task")
+
+        self.assertEqual(issuepilot_result, default_result)
+        self.assertEqual(issuepilot_agent.cost, default_agent.cost)
+        self.assertEqual(issuepilot_agent.n_calls, default_agent.n_calls)
 
 
 class MiniEngineTest(unittest.TestCase):
@@ -150,7 +177,7 @@ class MiniEngineTest(unittest.TestCase):
 
         def fake_get_environment(config: dict[str, Any]) -> LocalEnvironment:
             captured_config.update(config)
-            return LocalEnvironment(cwd=config["cwd"])
+            return LocalEnvironment(cwd=str(self.repo))
 
         engine = MiniEngine(
             llm_client=client,  # type: ignore[arg-type]
@@ -163,7 +190,34 @@ class MiniEngineTest(unittest.TestCase):
         self.assertEqual(result.exit_status, "Submitted")
         self.assertEqual(captured_config["environment_class"], "docker")
         self.assertEqual(captured_config["image"], "example/test:latest")
-        self.assertEqual(captured_config["cwd"], str(self.repo))
+        self.assertEqual(captured_config["cwd"], "/testbed")
+
+    def test_environment_options_cwd_overrides_docker_default(self) -> None:
+        client = _FakeModelClient(_submission_model("docker patch", cost=0.1))
+        captured_config: dict[str, Any] = {}
+
+        def fake_get_environment(config: dict[str, Any]) -> LocalEnvironment:
+            captured_config.update(config)
+            return LocalEnvironment(cwd=str(self.repo))
+
+        engine = MiniEngine(
+            llm_client=client,  # type: ignore[arg-type]
+            environment="docker",
+            environment_options={"image": "example/test:latest", "cwd": "/workspace"},
+        )
+        with patch("issuepilot.engines.mini_engine.get_environment", side_effect=fake_get_environment):
+            engine.run(self._task())
+
+        self.assertEqual(captured_config["cwd"], "/workspace")
+
+    def test_docker_requires_image(self) -> None:
+        engine = MiniEngine(
+            llm_client=_FakeModelClient(_submission_model("unused", cost=0.1)),  # type: ignore[arg-type]
+            environment="docker",
+        )
+
+        with self.assertRaisesRegex(ValueError, r"environment_options\['image'\]"):
+            engine.run(self._task())
 
     def _task(self) -> EngineInput:
         return EngineInput(

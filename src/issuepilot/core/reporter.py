@@ -63,6 +63,8 @@ def build_metrics(state: AgentState) -> dict[str, Any]:
         "test_duration_sec": state.test_duration_sec,
         "model_cost": state.model_cost,
         "model_calls": state.model_calls,
+        "engine_exit_status": state.engine_exit_status,
+        "test_evidence": state.test_evidence,
     }
 
 

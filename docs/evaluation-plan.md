@@ -118,3 +118,14 @@ reports/
 - Representative success case
 - Representative failure case
 - Notes for next iteration
+
+## Reproducibility
+
+- Evaluation entry points isolate mini-swe-agent's user-level configuration by setting
+  `MSWEA_GLOBAL_CONFIG_DIR` to an empty per-process directory under `.tmp_mini_config/` before mini is imported.
+- Do not rely on `~/.config`, `~/Library/Application Support/mini-swe-agent/.env`, or another machine-local mini
+  configuration when reporting benchmark results.
+- Dependency resolution must use the committed `uv.lock`; CI verifies it with `uv lock --check` and installs with
+  `uv sync --locked`.
+- Record the model name, mini-swe-agent version, environment kind, cost limit, and step limit alongside every
+  externally reported score.
