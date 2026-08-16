@@ -118,6 +118,20 @@ class MiniEngine:
     def model_client(self) -> LLMClient:
         return self._model_client
 
+    def set_cost_limit(self, cost_limit: float) -> None:
+        """Limit cumulative inner-agent cost for this engine session.
+
+        The outer runner subtracts single-turn Reviewer usage before setting
+        this value, so ``IssuePilotAgent.cost`` remains the multi-turn source
+        of truth without double counting.
+        """
+
+        if cost_limit <= 0:
+            raise ValueError("MiniEngine cost_limit must be greater than zero.")
+        self._agent_options["cost_limit"] = cost_limit
+        if self._agent is not None:
+            self._agent.config.cost_limit = cost_limit
+
     def close(self) -> None:
         if self._environment is not None:
             cleanup = getattr(self._environment, "cleanup", None)

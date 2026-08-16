@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
@@ -67,7 +68,7 @@ class MiniRunnerTest(unittest.TestCase):
         )
         engine = MiniEngine(llm_client=_FakeModelClient(model))  # type: ignore[arg-type]
 
-        final_state = run_mini(self._state(expected=43), engine)
+        final_state = run_mini(self._state(expected=43), engine, max_cost=1.0)
 
         self.assertEqual(final_state.status, "success")
         self.assertEqual(final_state.retry_count, 1)
@@ -107,6 +108,45 @@ class MiniRunnerTest(unittest.TestCase):
         self.assertEqual(final_state.failure_type, "baseline_error")
         self.assertEqual(client.calls, 0)
 
+    def test_cost_limit_stops_before_reviewer_and_any_retry(self) -> None:
+        model = DeterministicModel(
+            outputs=[
+                make_output("implement", [{"command": _write_answer_and_patch(42)}], 0.1),
+                make_output("submit", [{"command": _SUBMIT}], 0.1),
+            ]
+        )
+        engine = MiniEngine(llm_client=_FakeModelClient(model))  # type: ignore[arg-type]
+
+        final_state = run_mini(self._state(expected=42), engine, max_cost=0.15)
+
+        self.assertEqual(final_state.status, "failed")
+        self.assertEqual(final_state.failure_type, "cost_limit")
+        self.assertFalse(final_state.review_passed)
+        self.assertEqual(final_state.retry_count, 0)
+        self.assertEqual(len(final_state.attempts), 1)
+        self.assertEqual(final_state.model_calls, 2)
+        self.assertAlmostEqual(final_state.model_cost, 0.2)
+
+    def test_reviewer_overshoot_is_recorded_then_stops_the_run(self) -> None:
+        model = DeterministicModel(
+            outputs=[
+                make_output("implement", [{"command": _write_answer_and_patch(42)}], 0.05),
+                make_output("submit", [{"command": _SUBMIT}], 0.05),
+            ]
+        )
+        client = _ReviewerModelClient(model)
+        engine = MiniEngine(llm_client=client)  # type: ignore[arg-type]
+        state = self._state(expected=42)
+        state.reviewer_mode = "llm"
+
+        final_state = run_mini(state, engine, max_cost=0.15)
+
+        self.assertEqual(final_state.status, "failed")
+        self.assertEqual(final_state.failure_type, "cost_limit")
+        self.assertFalse(final_state.review_passed)
+        self.assertEqual(final_state.model_calls, 3)
+        self.assertAlmostEqual(final_state.model_cost, 0.2)
+
     def _state(self, *, expected: int) -> AgentState:
         return AgentState(
             issue_id=f"mini-{expected}",
@@ -141,6 +181,34 @@ class _FakeModelClient:
     def get_model(self, *, single_turn: bool, model_settings: dict[str, Any]) -> DeterministicModel:
         self.calls += 1
         return self.model
+
+
+class _ReviewerModelClient(_FakeModelClient):
+    def __init__(self, model: DeterministicModel) -> None:
+        super().__init__(model)
+        self.cost = 0.0
+        self.n_calls = 0
+
+    def complete(self, _prompt: str) -> str:
+        self.cost += 0.1
+        self.n_calls += 1
+        return json.dumps(
+            {
+                "passed": True,
+                "criteria_results": [
+                    {
+                        "criterion": "answer returns 42",
+                        "satisfied": True,
+                        "evidence": "Patch and tests pass.",
+                        "reason": "Acceptance criterion is satisfied.",
+                    }
+                ],
+                "risk_files": ["app.py"],
+                "blocking_issues": [],
+                "failure_type": "none",
+                "retry_instruction": "",
+            }
+        )
 
 
 def _write_answer_and_patch(value: int) -> str:

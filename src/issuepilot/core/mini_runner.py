@@ -23,8 +23,12 @@ def run_mini(
     engine: MiniEngine,
     *,
     file_access: FileAccess | None = None,
+    max_cost: float | None = None,
 ) -> AgentState:
     """Run the P2 outer loop around a resumable MiniEngine session."""
+
+    if max_cost is not None and max_cost <= 0:
+        raise ValueError("max_cost must be greater than zero.")
 
     trajectory_cursor = 0
     try:
@@ -46,6 +50,11 @@ def run_mini(
 
         feedback: str | None = None
         while state.retry_count < state.max_retries:
+            if _cost_limit_reached(state, max_cost):
+                _mark_cost_limit(state, max_cost)
+                break
+            if max_cost is not None:
+                engine.set_cost_limit(max_cost - engine.model_client.cost)
             task = _engine_input(state, feedback)
             result = engine.run(task)
             state.engine_exit_status = result.exit_status
@@ -55,21 +64,35 @@ def run_mini(
             _sync_model_usage(state, engine, result)
 
             if result.exit_status != "Submitted":
-                state.status = "failed"
-                state.failure_type = "engine_exit"
-                state.patch_error_detail = f"MiniEngine exited with {result.exit_status or 'unknown status'}."
+                if _cost_limit_reached(state, max_cost):
+                    _mark_cost_limit(state, max_cost)
+                else:
+                    state.status = "failed"
+                    state.failure_type = "engine_exit"
+                    state.patch_error_detail = (
+                        f"MiniEngine exited with {result.exit_status or 'unknown status'}."
+                    )
                 record_attempt(state)
                 break
 
             result = engine.verify(task, result)
             _apply_test_evidence(state, result)
+            if _cost_limit_reached(state, max_cost):
+                _mark_cost_limit(state, max_cost)
+                record_attempt(state)
+                break
             state = _run_outer_node(
                 "Reviewer",
                 lambda current: reviewer(current, llm_client=engine.model_client),
                 state,
             )
             _sync_model_usage(state, engine, result)
+            if _cost_limit_reached(state, max_cost):
+                _mark_cost_limit(state, max_cost)
             record_attempt(state)
+
+            if state.failure_type == "cost_limit":
+                break
 
             if state.patch_apply_ok and state.test_passed and state.review_passed:
                 state.status = "success"
@@ -118,6 +141,17 @@ def _apply_test_evidence(state: AgentState, result: EngineResult) -> None:
 def _sync_model_usage(state: AgentState, engine: MiniEngine, result: EngineResult) -> None:
     state.model_cost = result.cost + engine.model_client.cost
     state.model_calls = result.n_calls + engine.model_client.n_calls
+
+
+def _cost_limit_reached(state: AgentState, max_cost: float | None) -> bool:
+    return max_cost is not None and state.model_cost >= max_cost
+
+
+def _mark_cost_limit(state: AgentState, max_cost: float | None) -> None:
+    state.status = "failed"
+    state.failure_type = "cost_limit"
+    state.review_passed = False
+    state.review_reason = f"Model cost limit reached (${max_cost:.6f})."
 
 
 def _run_outer_node(name: str, node: StateNode, state: AgentState) -> AgentState:
