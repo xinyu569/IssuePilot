@@ -3,6 +3,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,7 @@ from issuepilot.core.publication import (
     PublicationError,
     build_publication_draft,
     publish_draft,
+    sanitize_for_github,
 )
 from issuepilot.core.state import AgentState
 from issuepilot.integrations.github import GitHubIssue, IssueRef
@@ -25,6 +27,8 @@ class PublicationDraftTest(unittest.TestCase):
         self.assertEqual(draft.kind, "pull_request")
         self.assertEqual(draft.changed_files, ("app.py",))
         self.assertTrue(draft.dry_run)
+        self.assertIn("## Changed Files", draft.body)
+        self.assertIn("## Trajectory", draft.body)
         self.assertEqual(publisher.write_count, 0)
 
     def test_failed_gate_builds_comment_draft_without_pr_metadata_or_writes(self) -> None:
@@ -42,6 +46,57 @@ class PublicationDraftTest(unittest.TestCase):
         self.assertIsNone(draft.patch_sha256)
         self.assertIn("No branch or pull request was created", draft.body)
         self.assertEqual(publisher.write_count, 0)
+
+    def test_publication_security_failure_becomes_comment_draft(self) -> None:
+        state = _successful_state(
+            _patch().replace("app.py", ".github/workflows/agent.yml")
+        )
+
+        draft = build_publication_draft(_issue(), state)
+
+        self.assertEqual(draft.kind, "issue_comment")
+        self.assertIn("publication safety gate blocked", draft.body)
+        self.assertIn("No branch or pull request was created", draft.body)
+
+    def test_untrusted_github_text_is_neutralized_and_truncated(self) -> None:
+        issue = replace(
+            _issue(),
+            title="Closes #123 @org/team <b>unsafe</b>\nsecond line",
+        )
+        state = _successful_state(_patch())
+        state.pr_title = ""
+        state.acceptance_criteria = [
+            "Expected: Fixes #456 @org/team [click](https://example.test) <details>"
+        ]
+
+        draft = build_publication_draft(issue, state)
+
+        self.assertEqual(draft.kind, "pull_request")
+        self.assertIn("`Closes #123`", draft.title or "")
+        self.assertIn("@\u200borg/team", draft.title or "")
+        self.assertNotIn("\n", draft.title or "")
+        self.assertIn("`Fixes #456`", draft.body)
+        self.assertIn("@\u200borg/team", draft.body)
+        self.assertIn("\\[click\\]", draft.body)
+        self.assertIn("&lt;details&gt;", draft.body)
+        self.assertEqual(sanitize_for_github("abcdefgh", max_length=5), "abcde")
+        self.assertEqual(
+            sanitize_for_github(draft.body),
+            draft.body,
+        )
+
+    def test_failure_comment_neutralizes_reviewer_output(self) -> None:
+        state = _successful_state(_patch())
+        state.status = "review_failed"
+        state.review_passed = False
+        state.review_reason = "Closes #99 @org/team <img src=x> [click](https://example.test)"
+
+        draft = build_publication_draft(_issue(), state)
+
+        self.assertIn("`Closes #99`", draft.body)
+        self.assertIn("@\u200borg/team", draft.body)
+        self.assertIn("&lt;img src=x&gt;", draft.body)
+        self.assertIn("\\[click\\]", draft.body)
 
 
 class PublishDraftTest(unittest.TestCase):
@@ -90,6 +145,8 @@ class PublishDraftTest(unittest.TestCase):
         self.assertEqual(result.kind, "pull_request")
         self.assertEqual(result.branch_name, "issuepilot/issue-12")
         self.assertEqual(publisher.write_count, 1)
+        self.assertEqual(publisher.last_title, draft.title)
+        self.assertEqual(publisher.last_body, draft.body)
         self.assertEqual((self.repo / "app.py").read_text(encoding="utf-8"), "answer = 42\n")
         remote_file = self._git(
             self.remote,
@@ -115,6 +172,26 @@ class PublishDraftTest(unittest.TestCase):
         self.assertEqual(publisher.write_count, 0)
         self.assertEqual(self._git(self.repo, "branch", "--show-current"), "main")
 
+    def test_invalid_branch_is_blocked_before_git_or_remote_writes(self) -> None:
+        draft = replace(
+            build_publication_draft(_issue(), _successful_state(_patch())),
+            branch_name="--orphan=attacker",
+        )
+        publisher = _RecordingPublisher()
+
+        with self.assertRaisesRegex(PublicationError, "branch"):
+            publish_draft(
+                draft,
+                issue=_issue(),
+                publisher=publisher,
+                repository=self.repo,
+                patch=_patch(),
+                git_token="test-token",
+            )
+
+        self.assertEqual(publisher.write_count, 0)
+        self.assertEqual(self._git(self.repo, "branch", "--show-current"), "main")
+
     def _git(self, cwd: Path, *args: str) -> str:
         result = subprocess.run(
             ["git", *args],
@@ -129,6 +206,8 @@ class PublishDraftTest(unittest.TestCase):
 class _RecordingPublisher:
     def __init__(self) -> None:
         self.write_count = 0
+        self.last_title: str | None = None
+        self.last_body: str | None = None
 
     def create_pull_request(
         self,
@@ -139,10 +218,13 @@ class _RecordingPublisher:
         body: str,
     ) -> dict[str, Any]:
         self.write_count += 1
+        self.last_title = title
+        self.last_body = body
         return {"html_url": f"https://github.com/{issue.ref.full_name}/pull/1"}
 
     def create_issue_comment(self, issue: GitHubIssue, *, body: str) -> dict[str, Any]:
         self.write_count += 1
+        self.last_body = body
         return {"html_url": f"{issue.html_url}#issuecomment-1"}
 
 

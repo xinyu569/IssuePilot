@@ -20,6 +20,11 @@ class PatchSecurityTest(unittest.TestCase):
         with self.assertRaisesRegex(PatchSecurityError, r"\.github/workflows"):
             validate_patch_for_publication(patch)
 
+        with self.assertRaisesRegex(PatchSecurityError, r"\.github/actions"):
+            validate_patch_for_publication(
+                _patch(".github/actions/setup/action.yml", "old", "new")
+            )
+
     def test_blocks_secrets_without_exposing_secret_in_error(self) -> None:
         secret = "sk-proj-abcdefghijklmnopqrstuvwxyz123456"
         patch = _patch("config.py", "API_KEY = ''", f"API_KEY = '{secret}'")
@@ -44,6 +49,40 @@ class PatchSecurityTest(unittest.TestCase):
             validate_patch_for_publication(
                 "diff --git a/image.png b/image.png\nBinary files a/image.png and b/image.png differ\n"
             )
+
+    def test_blocks_unsafe_source_and_patch_headers(self) -> None:
+        unsafe_source = _patch("app.py", "old", "new").replace(
+            "diff --git a/app.py b/app.py",
+            "diff --git a/../outside.py b/app.py",
+        )
+        with self.assertRaisesRegex(PatchSecurityError, "Unsafe path"):
+            validate_patch_for_publication(unsafe_source)
+
+        unsafe_patch_header = _patch("app.py", "old", "new").replace(
+            "--- a/app.py",
+            "--- a/../outside.py",
+        )
+        with self.assertRaisesRegex(PatchSecurityError, "Unsafe path"):
+            validate_patch_for_publication(unsafe_patch_header)
+
+    def test_blocks_symlinks_and_executable_mode_changes(self) -> None:
+        symlink_patch = (
+            "diff --git a/link b/link\n"
+            "new file mode 120000\n"
+            "--- /dev/null\n"
+            "+++ b/link\n"
+            "@@ -0,0 +1 @@\n"
+            "+../../outside\n"
+        )
+        with self.assertRaisesRegex(PatchSecurityError, "Symbolic-link"):
+            validate_patch_for_publication(symlink_patch)
+
+        executable_patch = _patch("script.sh", "old", "new").replace(
+            "--- a/script.sh",
+            "new mode 100755\n--- a/script.sh",
+        )
+        with self.assertRaisesRegex(PatchSecurityError, "Executable"):
+            validate_patch_for_publication(executable_patch)
 
 
 def _patch(path: str, removed: str, added: str) -> str:

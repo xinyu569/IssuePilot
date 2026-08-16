@@ -50,15 +50,12 @@ def validate_patch_for_publication(patch: str) -> list[str]:
         raise PatchSecurityError("Cannot publish an empty patch.")
     if "GIT binary patch" in patch or "Binary files " in patch:
         raise PatchSecurityError("Binary patches are not supported for automated publication.")
+    _validate_file_modes(patch)
 
     changed_files = _changed_files(patch)
     if not changed_files:
         raise PatchSecurityError("Patch does not contain any changed file headers.")
-    for path in changed_files:
-        safe_path = _validate_path(path)
-        if safe_path.parts[:2] == (".github", "workflows"):
-            raise PatchSecurityError("Automated publication cannot modify .github/workflows/.")
-
+    _validate_file_headers(patch)
     findings: list[SecretFinding] = []
     for line_number, line in _added_lines(patch):
         for rule in SECRET_RULES:
@@ -83,18 +80,69 @@ def _changed_files(patch: str) -> list[str]:
             parts = shlex.split(line[len("diff --git ") :])
         except ValueError as exc:
             raise PatchSecurityError(f"Malformed diff file header: {exc}") from exc
-        if len(parts) != 2 or not parts[1].startswith("b/"):
+        if len(parts) != 2 or not parts[0].startswith("a/") or not parts[1].startswith("b/"):
             raise PatchSecurityError("Malformed diff file header.")
+        _validate_path(parts[0][2:])
         path = parts[1][2:]
+        _validate_path(path)
         if path not in files:
             files.append(path)
     return files
+
+
+def _validate_file_headers(patch: str) -> None:
+    header_count = 0
+    saw_diff = False
+    in_hunk = False
+    for line in patch.splitlines():
+        if line.startswith("diff --git "):
+            if saw_diff and header_count != 2:
+                raise PatchSecurityError("Patch does not contain complete file headers.")
+            saw_diff = True
+            header_count = 0
+            in_hunk = False
+            continue
+        if line.startswith("@@"):
+            in_hunk = True
+            continue
+        if in_hunk or not (line.startswith("--- ") or line.startswith("+++ ")):
+            continue
+        header_count += 1
+        try:
+            parts = shlex.split(line[4:])
+        except ValueError as exc:
+            raise PatchSecurityError(f"Malformed patch file header: {exc}") from exc
+        if len(parts) != 1:
+            raise PatchSecurityError("Malformed patch file header.")
+        value = parts[0]
+        if value == "/dev/null":
+            continue
+        expected_prefix = "a/" if line.startswith("--- ") else "b/"
+        if not value.startswith(expected_prefix):
+            raise PatchSecurityError("Malformed patch file header.")
+        _validate_path(value[2:])
+    if not saw_diff or header_count != 2:
+        raise PatchSecurityError("Patch does not contain complete file headers.")
+
+
+def _validate_file_modes(patch: str) -> None:
+    metadata = {line.strip() for line in patch.splitlines() if not line.startswith(("+", "-", " "))}
+    if {"new file mode 120000", "new mode 120000"} & metadata or any(
+        line.startswith("index ") and line.endswith(" 120000") for line in metadata
+    ):
+        raise PatchSecurityError("Symbolic-link patches are not supported for automated publication.")
+    if {"new file mode 100755", "new mode 100755"} & metadata:
+        raise PatchSecurityError("Executable file-mode changes require manual publication.")
 
 
 def _validate_path(path_text: str) -> PurePosixPath:
     path = PurePosixPath(path_text)
     if path.is_absolute() or not path.parts or ".." in path.parts:
         raise PatchSecurityError(f"Unsafe path in patch: {path_text}")
+    if path.parts[:2] in {(".github", "workflows"), (".github", "actions")}:
+        raise PatchSecurityError(
+            "Automated publication cannot modify .github/workflows/ or .github/actions/."
+        )
     return path
 
 

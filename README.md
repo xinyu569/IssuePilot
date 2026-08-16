@@ -31,38 +31,27 @@ Core value:
 ## Architecture Overview
 
 ```text
-Issue Input
+GitHub Issue (title/body/labels only)
     |
     v
-Planner Agent
-    |
-    v
-Locator Agent
-    |
-    v
-Coder Agent
-    |
-    v
-PatchApplier
-    |
-    v
-TestRunner
-    |
-    v
-Reviewer Agent
-    |
-    v
-Reporter
-    |
-    v
-Output: patch + PR draft + trace + report.md
+Planner -> Locator -> MiniEngine bash loop (Docker)
+                         |
+                         v
+Independent patch apply + test verification
+                         |
+                         v
+Reviewer fail-closed gate -> resume the same MiniEngine session
+                         |
+                         v
+Reporter -> immutable analysis artifact -> explicit publish job
 ```
 
 Retry policy:
 
-- The Coder can retry at most 3 times.
-- Reviewer feedback and test output are fed into the next Coder attempt.
+- The outer runner retries at most 3 times by default.
+- Reviewer feedback and test output resume the same MiniEngine session.
 - If the retry budget is exhausted, the run is marked as `max_retry`.
+- Inner-agent and Reviewer usage share a hard `--max-cost` limit.
 
 Success criteria:
 
@@ -71,34 +60,23 @@ Success criteria:
 - Required tests pass.
 - Reviewer confirms that acceptance criteria are satisfied.
 
-## Planned Repository Layout
+## Repository Layout
 
 ```text
-issue-to-pr-agent/
+issuepilot/
 |-- README.md
-|-- agents/
-|   |-- planner.py
-|   |-- locator.py
-|   |-- coder.py
-|   `-- reviewer.py
-|-- core/
-|   |-- state.py
-|   |-- runner.py
-|   |-- patch_applier.py
-|   |-- test_runner.py
-|   `-- reporter.py
-|-- search/
-|   `-- hybrid_search.py
-|-- eval/
-|   |-- benchmark.py
-|   |-- metrics.py
-|   `-- ablation.py
-|-- prompts/
-|   |-- planner.txt
-|   |-- coder.txt
-|   `-- reviewer.txt
+|-- src/issuepilot/
+|   |-- agents/
+|   |-- core/
+|   |-- engines/
+|   |-- eval/
+|   |-- integrations/
+|   |-- run/
+|   |-- search/
+|   `-- prompts/
 |-- benchmark/
-|   `-- tasks/
+|-- examples/
+|-- tests/
 |-- reports/
 `-- docs/
 ```
@@ -158,13 +136,19 @@ Completed:
 - Successful pipeline runs can optionally emit PR artifacts with `--prepare-pr-artifact`; dry-run is the default unless `--create-pr-branch` is passed
 - Reviewer-only evaluation supports expected reviewer outcomes, including negative fixed-patch cases under `benchmark/reviewer_negative`
 - Benchmark metadata includes `source_pr_url` for real issues with corresponding merged PRs
+- MiniEngine provides a resumable bash inner loop with Docker and local environments
+- Locator file access works against host and sandbox environments
+- Submitted patches are independently reapplied and tested before Reviewer approval
+- GitHub issue ingestion is allowlisted and read-only; comments are intentionally excluded
+- GitHub analysis defaults to dry-run and emits a hash-bound publication artifact
+- Publication blocks secrets, unsafe paths, binary patches, and `.github/workflows/` changes
+- GitHub Actions separates token-free analysis from opt-in, least-privilege publishing
 
 Not implemented yet:
 
-- Production-grade hybrid search module
-- More local benchmark tasks
 - Coder ablation runner
-- Hosted GitHub PR creation
+- SWE-bench evaluation integration
+- GitHub App authentication
 
 ## Local Benchmark
 
@@ -231,6 +215,43 @@ Configure:
 
 Missing configuration is reported as `llm_configuration_error`; malformed LLM JSON is reported as `llm_parse_error`.
 
+## GitHub Issue Workflow
+
+The public issue workflow requires Docker. It reads only the issue title, body, and labels; issue comments are not
+included. The repository must be explicitly allowlisted:
+
+```bash
+export ISSUEPILOT_ALLOWED_REPOS=owner/repository
+export ISSUEPILOT_LLM_API_KEY=...
+export ISSUEPILOT_LLM_MODEL=deepseek-chat
+
+issuepilot fix https://github.com/owner/repository/issues/123 \
+  --env docker \
+  --engine mini \
+  --docker-image your-project-test-image \
+  --test-command "python -m pytest" \
+  --max-cost 2.0
+```
+
+This command is a dry run by default. It writes `github_analysis.json` and `publication_draft.json` under
+`reports/github/` and performs no GitHub write request. Publish a reviewed artifact explicitly with:
+
+```bash
+GITHUB_TOKEN=... issuepilot publish reports/github/github_analysis.json --open-pr
+```
+
+Publishing uses a fresh clone and rejects a changed base commit or patch hash. A successful artifact creates
+`issuepilot/issue-{number}` and opens a PR; a failed artifact posts its prepared failure comment. The agent container
+never receives the GitHub token or model API key.
+
+The `IssuePilot` workflow runs only for the `issuepilot` label. Its publish job is disabled unless the repository
+variable `ISSUEPILOT_OPEN_PR` is exactly `true`. Configure these repository settings before enabling it:
+
+- Variable: `ISSUEPILOT_DOCKER_IMAGE`
+- Variable: `ISSUEPILOT_TEST_COMMAND`
+- Optional variables: `ISSUEPILOT_LLM_PROVIDER`, `ISSUEPILOT_LLM_MODEL`, and `ISSUEPILOT_LLM_BASE_URL`
+- Secret: `ISSUEPILOT_LLM_API_KEY`
+
 Run a safe single-task LLM smoke without using gold patches:
 
 ```bash
@@ -276,8 +297,6 @@ python -m issuepilot.core.git_workspace `
 Use `--dry-run` to write artifacts without creating a branch or commit.
 
 Current local test suite covers coder modes, runner behavior, patch application failure taxonomy, guarded patch repair, reviewer schema validation, hybrid search, benchmark reports, LLM smoke reporting, and locator ablation.
-
-Current suite size: `51` tests.
 
 Run locator ablation:
 

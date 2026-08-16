@@ -1,0 +1,98 @@
+name: IssuePilot
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+concurrency:
+  group: issuepilot-${{ github.repository }}-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    if: github.event.label.name == 'issuepilot'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Validate IssuePilot configuration
+        env:
+          ISSUEPILOT_LLM_API_KEY: ${{ secrets.ISSUEPILOT_LLM_API_KEY }}
+          DOCKER_IMAGE: ${{ vars.ISSUEPILOT_DOCKER_IMAGE }}
+          TEST_COMMAND: ${{ vars.ISSUEPILOT_TEST_COMMAND }}
+        run: |
+          if [ -z "$ISSUEPILOT_LLM_API_KEY" ]; then
+            echo "::error::ISSUEPILOT_LLM_API_KEY secret is required"
+            exit 1
+          fi
+          if [ -z "$DOCKER_IMAGE" ]; then
+            echo "::error::ISSUEPILOT_DOCKER_IMAGE variable is required"
+            exit 1
+          fi
+          if [ -z "$TEST_COMMAND" ]; then
+            echo "::error::ISSUEPILOT_TEST_COMMAND variable is required"
+            exit 1
+          fi
+      - name: Analyze issue in token-free sandbox
+        env:
+          ISSUE_URL: ${{ github.event.issue.html_url }}
+          ISSUEPILOT_ALLOWED_REPOS: ${{ github.repository }}
+          ISSUEPILOT_LLM_PROVIDER: ${{ vars.ISSUEPILOT_LLM_PROVIDER || 'deepseek' }}
+          ISSUEPILOT_LLM_MODEL: ${{ vars.ISSUEPILOT_LLM_MODEL || 'deepseek-chat' }}
+          ISSUEPILOT_LLM_API_KEY: ${{ secrets.ISSUEPILOT_LLM_API_KEY }}
+          ISSUEPILOT_LLM_BASE_URL: ${{ vars.ISSUEPILOT_LLM_BASE_URL }}
+          DOCKER_IMAGE: ${{ vars.ISSUEPILOT_DOCKER_IMAGE }}
+          TEST_COMMAND: ${{ vars.ISSUEPILOT_TEST_COMMAND }}
+        run: >-
+          uv run issuepilot fix "$ISSUE_URL"
+          --docker-image "$DOCKER_IMAGE"
+          --test-command "$TEST_COMMAND"
+          --output-dir reports/github
+      - name: Upload dry-run analysis
+        uses: actions/upload-artifact@v4
+        with:
+          name: issuepilot-analysis-${{ github.event.issue.number }}
+          path: reports/github
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: analyze
+    if: needs.analyze.result == 'success' && vars.ISSUEPILOT_OPEN_PR == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Download validated analysis
+        uses: actions/download-artifact@v4
+        with:
+          name: issuepilot-analysis-${{ github.event.issue.number }}
+          path: reports/github
+      - name: Publish outside the agent sandbox
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run issuepilot publish reports/github/github_analysis.json --open-pr

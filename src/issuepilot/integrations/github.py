@@ -11,7 +11,9 @@ from urllib.parse import urlparse
 
 import requests
 
-_ISSUE_PATH = re.compile(r"^/([^/]+)/([^/]+)/issues/(\d+)/?$")
+_ISSUE_PATH = re.compile(
+    r"^/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9_.-]{1,100})/issues/([1-9]\d*)/?$"
+)
 
 
 class GitHubIntegrationError(RuntimeError):
