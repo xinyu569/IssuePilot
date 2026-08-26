@@ -17,7 +17,9 @@ from typing import Any
 from issuepilot.agents.coder import coder
 from issuepilot.agents.locator import locator
 from issuepilot.agents.planner import planner
+from issuepilot.agents.retrospector import FailureAnalysis, analyze_failure
 from issuepilot.agents.reviewer import reviewer
+from issuepilot.core.failure_memory import DEFAULT_MEMORY_PATH, recall, record_failure, write_prompt_suggestions
 from issuepilot.core.models import LLMClient
 from issuepilot.core.patch_applier import patch_applier
 from issuepilot.core.reporter import reporter
@@ -25,6 +27,18 @@ from issuepilot.core.state import AgentState, infer_failure_type, record_attempt
 from issuepilot.core.test_runner import test_runner
 
 Node = Callable[[AgentState], AgentState]
+
+_RECOVERY_KEYWORD_STOPWORDS = {
+    "error",
+    "failed",
+    "failure",
+    "none",
+    "null",
+    "true",
+    "false",
+    "test",
+    "tests",
+}
 
 
 def run(state: AgentState, *, llm_client: LLMClient | None = None) -> AgentState:
@@ -58,6 +72,8 @@ def run_prepared(state: AgentState, *, llm_client: LLMClient | None = None) -> A
 
 
 def _run_attempt_loop(state: AgentState, model_client: LLMClient) -> AgentState:
+    if state.feedback_enabled:
+        _recall_prior_lessons(state)
 
     while state.retry_count < state.max_retries:
         state = _run_node(
@@ -74,6 +90,7 @@ def _run_attempt_loop(state: AgentState, model_client: LLMClient) -> AgentState:
                 "input_patch",
                 "coder_mode",
                 "reviewer_mode",
+                "retry_lessons",
             ],
             ["patch", "pr_title", "pr_body"],
         )
@@ -88,9 +105,11 @@ def _run_attempt_loop(state: AgentState, model_client: LLMClient) -> AgentState:
         if not state.patch_apply_ok:
             state.status = "patch_error"
             record_attempt(state)
+            analysis = _retrospect(state) if state.feedback_enabled else None
             state.retry_count += 1
             if state.retry_count >= state.max_retries:
                 break
+            state = _apply_recovery_route(state, analysis)
             continue
 
         state = _run_node(
@@ -114,13 +133,93 @@ def _run_attempt_loop(state: AgentState, model_client: LLMClient) -> AgentState:
             state.failure_type = None
             break
 
+        analysis = _retrospect(state) if state.feedback_enabled else None
+        if analysis is not None:
+            state.retry_instruction = analysis.as_lesson()
         state.retry_count += 1
         if state.retry_count >= state.max_retries:
             state.status = "max_retry"
             state.failure_type = infer_failure_type(state)
             break
+        state = _apply_recovery_route(state, analysis)
+
+    if state.feedback_enabled:
+        try:
+            write_prompt_suggestions(memory_path=state.failure_memory_path or DEFAULT_MEMORY_PATH)
+        except OSError:
+            pass
 
     return state
+
+
+def _recall_prior_lessons(state: AgentState) -> None:
+    try:
+        lessons = recall(
+            repo=state.repo_path,
+            keywords=state.keywords,
+            exclude_issue_id=state.issue_id,
+            limit=3,
+            memory_path=state.failure_memory_path or DEFAULT_MEMORY_PATH,
+        )
+    except OSError:
+        lessons = []
+    state.recalled_lessons = lessons
+
+
+def _retrospect(state: AgentState) -> FailureAnalysis:
+    prior = [fa.get("root_cause_category") for fa in state.failure_analyses]
+    analysis = analyze_failure(state, prior_categories=[c for c in prior if isinstance(c, str)])
+    state.failure_analyses.append(analysis.to_dict())
+    state.retry_lessons.append(analysis.as_lesson())
+    try:
+        record_failure(
+            analysis,
+            issue_id=state.issue_id,
+            repo=state.repo_path,
+            keywords=state.keywords,
+            memory_path=state.failure_memory_path or DEFAULT_MEMORY_PATH,
+        )
+    except OSError:
+        pass
+    return analysis
+
+
+def _apply_recovery_route(state: AgentState, analysis: FailureAnalysis | None) -> AgentState:
+    if not analysis or analysis.recommended_reentry_node != "Locator":
+        return state
+    _augment_keywords_from_failure_signature(state, analysis.failure_signature)
+    return _run_node(
+        "LocatorRecovery",
+        locator,
+        state,
+        ["repo_path", "keywords", "issue_body"],
+        [
+            "candidate_files",
+            "context_chunks",
+            "root_cause_file",
+            "issue_symbols",
+            "primary_targets",
+            "root_cause_symbol",
+            "root_cause_span",
+        ],
+    )
+
+
+def _augment_keywords_from_failure_signature(state: AgentState, signature: str) -> list[str]:
+    import re
+
+    existing = {keyword.lower() for keyword in state.keywords}
+    added: list[str] = []
+    for token in re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", signature or ""):
+        lower = token.lower()
+        if lower in existing or lower in _RECOVERY_KEYWORD_STOPWORDS:
+            continue
+        state.keywords.append(token)
+        existing.add(lower)
+        added.append(token)
+        if len(added) >= 5:
+            break
+    return added
 
 
 def _sync_model_usage(state: AgentState, model_client: LLMClient) -> None:

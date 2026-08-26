@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any, Literal
@@ -234,3 +235,221 @@ def _score_document(
     if rel_path.startswith("tests/") or "/tests/" in rel_path:
         score += 1
     return score, matched_terms
+
+
+@dataclass
+class DefSpan:
+    name: str
+    kind: str  # "def" | "class"
+    start_line: int
+    end_line: int
+    qualname: str
+
+
+@dataclass
+class PrimaryTarget:
+    """A definition the issue points at — the coder's primary edit target."""
+
+    file: str
+    symbol: str  # qualname, e.g. "Config.from_pyfile"
+    kind: str
+    start_line: int
+    end_line: int
+    content: str
+    score: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "file": self.file,
+            "symbol": self.symbol,
+            "kind": self.kind,
+            "start_line": self.start_line,
+            "end_line": self.end_line,
+            "content": self.content,
+            "score": self.score,
+        }
+
+
+def build_symbol_index(content: str) -> dict[str, list[DefSpan]]:
+    """Map each defined name to its definition span(s).
+
+    Keyed by bare name (so an issue mentioning ``from_pyfile`` matches
+    ``Config.from_pyfile``); the full qualname is kept on the span. Falls back to
+    a line-regex when the source does not parse.
+    """
+    try:
+        tree = ast.parse(content)
+    except SyntaxError:
+        return _regex_symbol_index(content)
+
+    index: dict[str, list[DefSpan]] = {}
+
+    def visit(node: ast.AST, stack: list[str]) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                kind = "class" if isinstance(child, ast.ClassDef) else "def"
+                qualname = ".".join(stack + [child.name])
+                end_line = getattr(child, "end_lineno", None) or child.lineno
+                index.setdefault(child.name, []).append(
+                    DefSpan(child.name, kind, child.lineno, end_line, qualname)
+                )
+                visit(child, stack + [child.name])
+            else:
+                visit(child, stack)
+
+    visit(tree, [])
+    return index
+
+
+def _regex_symbol_index(content: str) -> dict[str, list[DefSpan]]:
+    index: dict[str, list[DefSpan]] = {}
+    pattern = re.compile(r"^\s*(?:async\s+)?(def|class)\s+([A-Za-z_]\w*)")
+    for lineno, line in enumerate(content.splitlines(), start=1):
+        match = pattern.match(line)
+        if match:
+            kind = "class" if match.group(1) == "class" else "def"
+            name = match.group(2)
+            index.setdefault(name, []).append(DefSpan(name, kind, lineno, lineno, name))
+    return index
+
+
+_NAME_MATCH_BONUS = 8
+_BODY_KW_WEIGHT = 3
+_BODY_KW_CAP = 6
+_SPECIFIC_NAME_BONUS = 2
+_DUNDER_PENALTY = 2
+_MIN_BODY_KW = 2
+_INHERIT_BONUS_BY_DEPTH = (0, 6, 4)
+
+
+def _is_camelish(name: str) -> bool:
+    return any(ch.isupper() for ch in name)
+
+
+def _is_test_path(rel: str) -> bool:
+    norm = rel.replace("\\", "/").lower()
+    return "test" in norm or norm.startswith("tests/")
+
+
+def _class_bases(content: str) -> dict[str, list[str]]:
+    """Map each class name to the names of its base classes (best-effort)."""
+    try:
+        tree = ast.parse(content)
+    except SyntaxError:
+        return {}
+    bases: dict[str, list[str]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            names: list[str] = []
+            for base in node.bases:
+                if isinstance(base, ast.Name):
+                    names.append(base.id)
+                elif isinstance(base, ast.Attribute):
+                    names.append(base.attr)
+            bases[node.name] = names
+    return bases
+
+
+def find_primary_targets(
+    file_access: FileAccess,
+    ranked_files: list[str],
+    file_scores: dict[str, int],
+    issue_symbols: list[str],
+    keywords: list[str] | None = None,
+    limit: int = 4,
+    fallback_window: int = 40,
+    max_inherit_depth: int = 2,
+) -> list[PrimaryTarget]:
+    """Rank definitions in the ranked files as candidate edit targets.
+
+    Reads through ``FileAccess`` so Docker / host / git-indexed backends share
+    the same symbol ranking path used by the new Locator.
+    """
+    issue_syms = set(issue_symbols)
+    body_kw = sorted({k.lower() for k in (keywords or []) if len(k) >= 3})
+
+    span_records: list[tuple[str, DefSpan, str]] = []
+    class_index: dict[str, list[tuple[str, DefSpan, str]]] = {}
+    class_bases: dict[tuple[str, str], list[str]] = {}
+    for rel in ranked_files:
+        if not rel.endswith(".py") or _is_test_path(rel):
+            continue
+        try:
+            content = file_access.read_text(rel)
+        except (OSError, FileNotFoundError, KeyError, ValueError):
+            continue
+        lines = content.splitlines()
+        for name, spans in build_symbol_index(content).items():
+            for span in spans:
+                end = (
+                    span.end_line
+                    if span.end_line > span.start_line
+                    else min(len(lines), span.start_line + fallback_window)
+                )
+                body = "\n".join(lines[span.start_line - 1 : end])
+                record = (
+                    rel,
+                    DefSpan(span.name, span.kind, span.start_line, end, span.qualname),
+                    body,
+                )
+                span_records.append(record)
+                if span.kind == "class":
+                    class_index.setdefault(name, []).append(record)
+        for cname, base_names in _class_bases(content).items():
+            class_bases[(rel, cname)] = base_names
+
+    def _score(rel: str, span: DefSpan, body: str, name_hit: bool) -> int:
+        distinct = min(sum(1 for kw in body_kw if kw in body.lower()), _BODY_KW_CAP)
+        score = file_scores.get(rel, 0) + _BODY_KW_WEIGHT * distinct
+        if name_hit:
+            score += _NAME_MATCH_BONUS
+        if len(span.name) >= 8 and ("_" in span.name or _is_camelish(span.name)):
+            score += _SPECIFIC_NAME_BONUS
+        if span.name.startswith("_") and not name_hit:
+            score -= _DUNDER_PENALTY
+        return score
+
+    targets: dict[tuple[str, int], PrimaryTarget] = {}
+    for rel, span, body in span_records:
+        name_hit = span.name in issue_syms
+        distinct = min(sum(1 for kw in body_kw if kw in body.lower()), _BODY_KW_CAP)
+        if not name_hit and distinct < _MIN_BODY_KW:
+            continue
+        targets[(rel, span.start_line)] = PrimaryTarget(
+            file=rel,
+            symbol=span.qualname,
+            kind=span.kind,
+            start_line=span.start_line,
+            end_line=span.end_line,
+            content=body,
+            score=_score(rel, span, body, name_hit),
+        )
+
+    for symbol in issue_syms:
+        frontier = [(rel, symbol, 0) for rel, _span, _body in class_index.get(symbol, [])]
+        visited: set[tuple[str, str]] = set()
+        while frontier:
+            rel, cname, depth = frontier.pop()
+            if depth >= max_inherit_depth:
+                continue
+            for base in class_bases.get((rel, cname), []):
+                for brel, bspan, bbody in class_index.get(base, []):
+                    bonus = _INHERIT_BONUS_BY_DEPTH[min(depth + 1, len(_INHERIT_BONUS_BY_DEPTH) - 1)]
+                    key = (brel, bspan.start_line)
+                    if key in targets:
+                        targets[key].score += bonus
+                    else:
+                        targets[key] = PrimaryTarget(
+                            file=brel,
+                            symbol=bspan.qualname,
+                            kind=bspan.kind,
+                            start_line=bspan.start_line,
+                            end_line=bspan.end_line,
+                            content=bbody,
+                            score=_score(brel, bspan, bbody, False) + bonus,
+                        )
+                    if (brel, base) not in visited:
+                        visited.add((brel, base))
+                        frontier.append((brel, base, depth + 1))
+
+    return sorted(targets.values(), key=lambda target: -target.score)[:limit]

@@ -1,0 +1,42 @@
+id: httpx-2659
+repo: examples/httpx-2659-mini
+patch_file: benchmark/patches/httpx-2659.diff
+base_commit: null
+source_issue_url: https://github.com/encode/httpx/pull/2659
+source_pr_url: https://github.com/encode/httpx/pull/2659
+source_repo_url: https://github.com/encode/httpx
+source_kind: real_repo_snapshot
+issue_title: "fix: NO_PROXY should support IPv4, IPv6 and localhost"
+issue_body: |
+  Closes #2660 
+
+  The `get_environment_proxies` function in **_utils.py** is responsible for parsing and mounting proxy info from system environment.
+
+  https://github.com/encode/httpx/blob/4b5a92e88e03443c2619f0905d756b159f9f0222/httpx/_utils.py#L229-L264
+
+  For env `no_proxy`, according to [CURLOPT_NOPROXY explained](https://curl.se/libcurl/c/CURLOPT_NOPROXY.html), it should support domains, IPv4, IPv6 and the `localhost`. However, current `get_environment_proxies` function implementation only supports domains correctly as it always adds wildcard `*` in front of the `hostname`. 
+
+  I encountered error when my environment `no_proxy` includes IPv6 address like `::1`. It is wrongly transformed into `all://*::1` and causes urlparse error since the _urlparse.py parses the `:1` as port.
+
+  ![image](https://user-images.githubusercontent.com/26450272/232004919-042f07ff-dd55-4c3c-9e49-91d69c5cf3d6.png)
+
+  To fix this issue, I looked into this repo and suggest handling the `no_proxy` hostnames as domains, IPv4, IPv6 and the `localhost` seperately. I have updated the `get_environment_proxies` function in **_utils.py** and tested it.
+
+  Replies and discussions are welcomed!
+test_command: python -m pytest tests/test_utils.py -k "test_get_environment_proxies" -q -p no:cacheprovider
+regression_test_command: python -m pytest tests/test_utils.py -k "test_bad_utf_like_encoding or test_encoded or test_guess_by_bom or test_obfuscate_sensitive_headers or test_parse_header_links" -q -p no:cacheprovider
+ground_truth_files:
+  - httpx/_utils.py
+ground_truth_source: pr_changed_files
+ground_truth_quality: high
+human_reviewed: false
+hint_files:
+oracle_test_files:
+  - tests/test_utils.py
+difficulty: unknown
+task_type: bug_fix
+expected_outcome: pass
+tags:
+  - real-repo-snapshot
+  - httpx
+  - auto-ingested

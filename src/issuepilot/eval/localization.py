@@ -230,8 +230,9 @@ def run_localization(
 
 
 def _report_ranks(candidate_limit: int) -> tuple[int, ...]:
-    ranks = tuple(rank for rank in DIAGNOSTIC_RANKS if rank <= candidate_limit)
-    return ranks or RANKS
+    ranks = sorted({*RANKS, *DIAGNOSTIC_RANKS})
+    filtered = tuple(rank for rank in ranks if rank <= candidate_limit)
+    return filtered or RANKS
 
 
 def localization_metrics(

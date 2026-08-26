@@ -1,0 +1,60 @@
+id: cpython-149144
+repo: examples/cpython-149144-mini
+patch_file: benchmark/patches/cpython-149144.diff
+base_commit: null
+source_issue_url: https://github.com/python/cpython/issues/149144
+source_pr_url: https://github.com/python/cpython/pull/150949
+source_repo_url: https://github.com/python/cpython
+source_kind: real_repo_snapshot
+issue_title: "CVE-2026-6019 fix does not handle non-ascii chars correctly"
+issue_body: |
+  # Bug report
+
+  ### Bug description:
+
+  https://github.com/python/cpython/commit/76b3923d688c0efc580658476c5f525ec8735104
+
+  found by AI/Dirk Mueller at SUSE
+
+  ### 4. Regression in `http.cookies`
+  The fix for XSS in `http.cookies.BaseCookie.js_output` uses `atob()`
+  in JavaScript to decode a UTF-8 encoded Base64 string. Since `atob()`
+  returns a binary string (interpreting bytes as Latin-1), this will
+  corrupt any cookies containing non-ASCII UTF-8 characters, as the browser
+  will not correctly decode the multi-byte sequences.
+
+
+  I think this is a valid finding. Basically the base64 conversion part does not correctly convert utf-8 then into latin1.
+
+  ### CPython versions tested on:
+
+  3.12
+
+  ### Operating systems tested on:
+
+  Linux
+
+  <!-- gh-linked-prs -->
+  ### Linked PRs
+  * gh-149157
+  * gh-149846
+  * gh-149849
+  * gh-150949
+  <!-- /gh-linked-prs -->
+test_command: python test_fix.py
+regression_test_command: null
+ground_truth_files:
+  - Lib/http/cookies.py
+ground_truth_source: pr_changed_files
+ground_truth_quality: high
+human_reviewed: false
+hint_files:
+oracle_test_files:
+  - Lib/test/test_http_cookies.py
+difficulty: unknown
+task_type: bug_fix
+expected_outcome: pass
+tags:
+  - real-repo-snapshot
+  - cpython
+  - auto-ingested

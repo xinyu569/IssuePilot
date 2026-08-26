@@ -64,6 +64,10 @@ class AgentState:
     candidate_files: list[str] = field(default_factory=list)
     context_chunks: list[dict[str, Any]] = field(default_factory=list)
     root_cause_file: str | None = None
+    issue_symbols: list[str] = field(default_factory=list)
+    primary_targets: list[dict[str, Any]] = field(default_factory=list)
+    root_cause_symbol: str | None = None
+    root_cause_span: dict[str, Any] | None = None
 
     # Coder output
     patch: str = ""
@@ -90,6 +94,12 @@ class AgentState:
     failing_tests: list[str] = field(default_factory=list)
     test_duration_sec: float = 0.0
     patch_error_detail: str = ""
+    # Optional layered-test fields retained for retrospector compatibility.
+    test_l1_syntax_ok: bool = True
+    test_l1_syntax_failures: list[str] = field(default_factory=list)
+    test_l3_regression_ran: bool = False
+    test_l3_regression_passed: bool = True
+    test_l3_failing_tests: list[str] = field(default_factory=list)
 
     # Reviewer output
     review_passed: bool = False
@@ -99,6 +109,13 @@ class AgentState:
     reviewer_raw_output: str = ""
     reviewer_parse_success: bool = True
     reviewer_parse_error: str | None = None
+
+    # Feedback loop (ported from legacy x-title)
+    feedback_enabled: bool = True
+    failure_memory_path: str | None = None
+    failure_analyses: list[dict[str, Any]] = field(default_factory=list)
+    retry_lessons: list[str] = field(default_factory=list)
+    recalled_lessons: list[str] = field(default_factory=list)
 
     # Trace and metrics
     attempts: list[AttemptRecord] = field(default_factory=list)

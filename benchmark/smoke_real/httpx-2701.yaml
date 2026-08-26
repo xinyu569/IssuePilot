@@ -1,0 +1,34 @@
+id: httpx-2701
+repo: examples/httpx-2701-mini
+patch_file: benchmark/patches/httpx-2701.diff
+base_commit: null
+source_issue_url: https://github.com/encode/httpx/pull/2701
+source_pr_url: https://github.com/encode/httpx/pull/2701
+source_repo_url: https://github.com/encode/httpx
+source_kind: real_repo_snapshot
+issue_title: "Fix for gen-delims escaping behaviour in path/query/fragment"
+issue_body: |
+  Fix which gen-delims need to be escaped for path/query/fragment components in URL.
+
+  * `path` now allows `: / [ ] @` instead of `: @ /`
+  * `query` now allows `: / [ ] @ ?` instead of `/ ?`
+  * `fragment` now allows `: / [ ] @ ? #` instead of `/ ?`
+
+  Closes #2694
+test_command: python -m pytest tests/test_urlparse.py -k "test_path_percent_encoding or test_query_percent_encoding" -q -p no:cacheprovider
+regression_test_command: python -m pytest tests/test_urlparse.py -k "not (test_path_percent_encoding or test_query_percent_encoding)" -q -p no:cacheprovider
+ground_truth_files:
+  - httpx/_urlparse.py
+ground_truth_source: pr_changed_files
+ground_truth_quality: high
+human_reviewed: false
+hint_files:
+oracle_test_files:
+  - tests/test_urlparse.py
+difficulty: unknown
+task_type: bug_fix
+expected_outcome: pass
+tags:
+  - real-repo-snapshot
+  - httpx
+  - auto-ingested

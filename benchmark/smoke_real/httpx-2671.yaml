@@ -1,0 +1,31 @@
+id: httpx-2671
+repo: examples/httpx-2671-mini
+patch_file: benchmark/patches/httpx-2671.diff
+base_commit: null
+source_issue_url: https://github.com/encode/httpx/pull/2671
+source_pr_url: https://github.com/encode/httpx/pull/2671
+source_repo_url: https://github.com/encode/httpx
+source_kind: real_repo_snapshot
+issue_title: "Fix optional percent encoding behaviour."
+issue_body: |
+  Closes #2670
+
+  - [x] Tests for failing optional percent encoding.
+  - [x] Fix for failing optional percent encoding.
+test_command: python -m pytest tests/test_urlparse.py -k "test_param_with_existing_escape_requires_encoding" -q -p no:cacheprovider
+regression_test_command: python -m pytest tests/test_urlparse.py -k "not test_param_with_existing_escape_requires_encoding" -q -p no:cacheprovider
+ground_truth_files:
+  - httpx/_urlparse.py
+ground_truth_source: pr_changed_files
+ground_truth_quality: high
+human_reviewed: false
+hint_files:
+oracle_test_files:
+  - tests/test_urlparse.py
+difficulty: unknown
+task_type: bug_fix
+expected_outcome: pass
+tags:
+  - real-repo-snapshot
+  - httpx
+  - auto-ingested

@@ -14,7 +14,9 @@ from typing import Any
 
 from issuepilot.agents.locator import locator
 from issuepilot.agents.planner import planner
+from issuepilot.agents.retrospector import analyze_failure
 from issuepilot.agents.reviewer import reviewer
+from issuepilot.core.failure_memory import DEFAULT_MEMORY_PATH, recall, record_failure
 from issuepilot.core.reporter import reporter
 from issuepilot.core.state import AgentState, infer_failure_type, record_attempt
 from issuepilot.engines.base import EngineInput, EngineResult
@@ -68,6 +70,18 @@ def run_mini(
                 else EnvFileAccess(environment, workdir=engine.workdir)
             )
             state = _run_outer_node("Locator", lambda current: locator(current, file_access=access), state)
+
+        if state.feedback_enabled:
+            try:
+                state.recalled_lessons = recall(
+                    repo=state.repo_path,
+                    keywords=state.keywords,
+                    exclude_issue_id=state.issue_id,
+                    limit=3,
+                    memory_path=state.failure_memory_path or DEFAULT_MEMORY_PATH,
+                )
+            except OSError:
+                state.recalled_lessons = []
 
         feedback: str | None = None
         while state.retry_count < state.max_retries:
@@ -135,12 +149,32 @@ def run_mini(
                 state.status = "failed"
                 state.failure_type = infer_failure_type(state)
                 break
+            if state.feedback_enabled:
+                prior = [fa.get("root_cause_category") for fa in state.failure_analyses]
+                analysis = analyze_failure(
+                    state,
+                    prior_categories=[c for c in prior if isinstance(c, str)],
+                )
+                state.failure_analyses.append(analysis.to_dict())
+                state.retry_lessons.append(analysis.as_lesson())
+                try:
+                    record_failure(
+                        analysis,
+                        issue_id=state.issue_id,
+                        repo=state.repo_path,
+                        keywords=state.keywords,
+                        memory_path=state.failure_memory_path or DEFAULT_MEMORY_PATH,
+                    )
+                except OSError:
+                    pass
+                feedback = analysis.as_lesson()
+            else:
+                feedback = state.retry_instruction or state.review_reason or state.patch_error_detail
             state.retry_count += 1
             if state.retry_count >= state.max_retries:
                 state.status = "max_retry"
                 state.failure_type = infer_failure_type(state)
                 break
-            feedback = state.retry_instruction or state.review_reason or state.patch_error_detail
 
         return _report(state)
     finally:

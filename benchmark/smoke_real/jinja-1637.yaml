@@ -1,0 +1,28 @@
+id: jinja-1637
+repo: examples/jinja-1637-mini
+patch_file: benchmark/patches/jinja-1637.diff
+base_commit: null
+source_issue_url: https://github.com/pallets/jinja/issues/1637
+source_pr_url: https://github.com/pallets/jinja/pull/1638
+source_repo_url: https://github.com/pallets/jinja
+source_kind: real_repo_snapshot
+issue_title: "Template filename on Windows may have `altsep`"
+issue_body: |
+  #1621 fixed an issue with template names that look like special Windows paths by always using `posixpath.join` on the path parts. However, this made the final name have a mix of `os.sep` and `os.altsep`, which might mess up textual comparisons. After safely joining the path, it should be normalized again with `os.path.normpath`.
+test_command: python test_fix.py
+regression_test_command: null
+ground_truth_files:
+  - src/jinja2/loaders.py
+ground_truth_source: pr_changed_files
+ground_truth_quality: high
+human_reviewed: false
+hint_files:
+oracle_test_files:
+  - tests/test_loader.py
+difficulty: unknown
+task_type: bug_fix
+expected_outcome: pass
+tags:
+  - real-repo-snapshot
+  - jinja
+  - auto-ingested

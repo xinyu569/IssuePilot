@@ -6,7 +6,8 @@ from pathlib import PurePosixPath
 from issuepilot.core.state import AgentState
 from issuepilot.search.code_graph import build_code_graph, rank_candidates, resolve_seed_sets
 from issuepilot.search.file_access import FileAccess, HostFileAccess
-from issuepilot.search.hybrid_search import hybrid_search
+from issuepilot.search.hybrid_search import SearchResult, find_primary_targets, hybrid_search
+from issuepilot.search.issue_symbols import extract_issue_symbols
 
 
 def locator(state: AgentState, *, file_access: FileAccess | None = None) -> AgentState:
@@ -33,6 +34,7 @@ def locator(state: AgentState, *, file_access: FileAccess | None = None) -> Agen
         state.candidate_files = baseline_files
         state.context_chunks = [result.to_context_chunk() for result in baseline_results[:8]]
         state.root_cause_file = state.candidate_files[0] if state.candidate_files else None
+        _attach_symbol_targets(state, access, baseline_results)
         state.status = "located"
         return state
 
@@ -134,8 +136,49 @@ def locator(state: AgentState, *, file_access: FileAccess | None = None) -> Agen
         )
 
     state.root_cause_file = state.candidate_files[0] if state.candidate_files else None
+    _attach_symbol_targets(state, access, baseline_results)
     state.status = "located"
     return state
+
+
+def _attach_symbol_targets(
+    state: AgentState,
+    access: FileAccess,
+    baseline_results: list[SearchResult],
+) -> None:
+    """Additive symbol-level localization on top of file ranking."""
+    issue_symbols = extract_issue_symbols(state.issue_title, state.issue_body)
+    # Prefer planner-extracted symbols when present; fall back to extractor.
+    merged_symbols: list[str] = []
+    seen: set[str] = set()
+    for name in [*state.mentioned_symbols, *issue_symbols]:
+        if name in seen:
+            continue
+        seen.add(name)
+        merged_symbols.append(name)
+    state.issue_symbols = merged_symbols
+    file_scores = {result.file: result.score for result in baseline_results}
+    for path in state.candidate_files:
+        file_scores.setdefault(path, 0)
+    targets = find_primary_targets(
+        access,
+        state.candidate_files,
+        file_scores,
+        state.issue_symbols,
+        keywords=state.keywords,
+    )
+    state.primary_targets = [target.to_dict() for target in targets]
+    if targets:
+        top = targets[0]
+        state.root_cause_symbol = top.symbol
+        state.root_cause_span = {
+            "file": top.file,
+            "start": top.start_line,
+            "end": top.end_line,
+        }
+    else:
+        state.root_cause_symbol = None
+        state.root_cause_span = None
 
 
 def _explicit_test_request(state: AgentState) -> bool:
