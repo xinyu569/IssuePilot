@@ -39,11 +39,13 @@ def hybrid_search(
     keywords: list[str],
     limit: int = 12,
     mode: SearchMode = "full",
+    mentioned_paths: list[str] | None = None,
 ) -> list[SearchResult]:
     scored_results: dict[str, SearchResult] = {}
     content_by_file: dict[str, str] = {}
     normalized_keywords = _normalize_keywords(keywords)
     available_files = set(file_access.list_files())
+    mention_boosts = _resolve_mentioned_paths(mentioned_paths or [], available_files)
     for rel in sorted(available_files):
         path = PurePosixPath(rel)
         content = file_access.read_text(rel)
@@ -56,7 +58,7 @@ def hybrid_search(
             normalized_keywords,
             include_content=mode != "keyword_only",
         )
-        if score <= 0:
+        if score <= 0 and rel not in mention_boosts:
             continue
         scored_results[rel] = SearchResult(
             file=rel,
@@ -68,8 +70,59 @@ def hybrid_search(
 
     if mode == "full":
         _boost_import_neighbors(file_access, available_files, content_by_file, scored_results)
+
+    # Applied after the neighbor pass so that a mentioned file outranks the files it imports.
+    for rel, boost in mention_boosts.items():
+        result = scored_results.get(rel)
+        if result is None:
+            continue
+        result.score += boost
+        result.sort_score = -result.score
+        result.matched_terms.append("issue-mention")
+
     results = list(scored_results.values())
     return sorted(results)[:limit]
+
+
+_PATH_MENTION_BOOST = 400
+_NAME_MENTION_BOOST = 40
+_MAX_NAME_MATCHES = 3
+
+
+def _resolve_mentioned_paths(mentioned: list[str], available: set[str]) -> dict[str, int]:
+    """Map paths named in the issue onto repository files, strongest match wins.
+
+    A full path such as ``django/db/models/query.py`` outranks every keyword score, since an issue
+    that spells out a path is nearly always pointing at the file to change. A bare file name is far
+    weaker evidence and is ignored when it matches many files.
+    """
+
+    by_name: dict[str, list[str]] = {}
+    for rel in available:
+        by_name.setdefault(PurePosixPath(rel).name, []).append(rel)
+
+    boosts: dict[str, int] = {}
+    for raw in mentioned:
+        cleaned = raw.strip().strip("/")
+        if not cleaned:
+            continue
+        exact = [
+            rel
+            for rel in available
+            if rel == cleaned or rel.endswith(f"/{cleaned}") or cleaned.endswith(f"/{rel}")
+        ]
+        if exact:
+            weight = _PATH_MENTION_BOOST if "/" in cleaned else _NAME_MENTION_BOOST
+            for rel in exact:
+                boosts[rel] = max(boosts.get(rel, 0), weight)
+            continue
+
+        siblings = by_name.get(PurePosixPath(cleaned).name, [])
+        if not siblings or len(siblings) > _MAX_NAME_MATCHES:
+            continue
+        for rel in siblings:
+            boosts[rel] = max(boosts.get(rel, 0), _NAME_MENTION_BOOST)
+    return boosts
 
 
 def _normalize_keywords(keywords: list[str]) -> list[str]:

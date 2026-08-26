@@ -57,6 +57,8 @@ class AgentState:
     intent: str = ""
     acceptance_criteria: list[str] = field(default_factory=list)
     keywords: list[str] = field(default_factory=list)
+    mentioned_paths: list[str] = field(default_factory=list)
+    mentioned_symbols: list[str] = field(default_factory=list)
 
     # Locator output
     candidate_files: list[str] = field(default_factory=list)

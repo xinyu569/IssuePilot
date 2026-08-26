@@ -9,7 +9,11 @@ from typing import Any, Protocol
 
 os.environ.setdefault("MSWEA_SILENT_STARTUP", "1")
 
-from minisweagent import Environment
+try:
+    # Optional dependency: needed only for Env-backed file access.
+    from minisweagent import Environment  # type: ignore
+except ModuleNotFoundError:  # pragma: no cover
+    Environment = None  # type: ignore[assignment]
 
 _IGNORED_PARTS = {
     ".git",
@@ -74,6 +78,10 @@ class EnvFileAccess:
     """Read an environment repository with one listing and one bulk tar transfer."""
 
     def __init__(self, environment: Environment, *, workdir: str = "") -> None:
+        if Environment is None:
+            raise ModuleNotFoundError(
+                "minisweagent is required for EnvFileAccess, but it is not installed in this environment."
+            )
         self.environment = environment
         self.workdir = workdir
         self._files: list[str] | None = None

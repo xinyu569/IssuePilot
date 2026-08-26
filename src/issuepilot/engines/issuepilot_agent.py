@@ -3,7 +3,13 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
+
+try:
+    from datetime import UTC  # Python 3.11+
+except ImportError:  # pragma: no cover
+
+    UTC = UTC  # type: ignore[misc]
 from typing import Any
 
 os.environ.setdefault("MSWEA_SILENT_STARTUP", "1")

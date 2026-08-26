@@ -4,7 +4,13 @@ import argparse
 import json
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
+
+try:
+    from datetime import UTC  # Python 3.11+
+except ImportError:  # pragma: no cover
+
+    UTC = UTC  # type: ignore[misc]
 from pathlib import Path
 from typing import Any
 

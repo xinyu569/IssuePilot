@@ -184,12 +184,25 @@ def _enforce_fail_closed_gates(
 
 
 def _build_llm_prompt(state: AgentState, *, require_tests: bool = True) -> str:
-    return "\n".join(
+    sections = [
+        UNTRUSTED_INPUT_RULES,
+        "",
+        "Reviewer contract:",
+        _load_reviewer_contract(),
+    ]
+    if not require_tests:
+        sections.extend(
+            [
+                "",
+                "Contract amendment (this overrides judgment rule 2):",
+                "test_evidence_required is false. Local tests were not executed.",
+                "test_passed=false and empty test output are expected and are not blocking.",
+                "Judge the patch against the issue using only the patch, changed files, and issue text.",
+                "Do not set passed=false or failure_type=test_failure merely because tests were not run.",
+            ]
+        )
+    sections.extend(
         [
-            UNTRUSTED_INPUT_RULES,
-            "",
-            "Reviewer contract:",
-            _load_reviewer_contract(),
             "",
             untrusted_block("issue_title", state.issue_title),
             untrusted_block("issue_body", state.issue_body),
@@ -217,6 +230,7 @@ def _build_llm_prompt(state: AgentState, *, require_tests: bool = True) -> str:
             "Return the strict JSON object required by the Reviewer contract above.",
         ]
     )
+    return "\n".join(sections)
 
 
 def _load_reviewer_contract() -> str:

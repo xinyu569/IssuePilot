@@ -13,26 +13,36 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from issuepilot.core.mini_runner import MiniRunPolicy, run_mini
 from issuepilot.core.models import ModelConfig
 from issuepilot.core.state import AgentState
-from issuepilot.engines.mini_engine import MiniEngine
+
+try:
+    from issuepilot.core.mini_runner import MiniRunPolicy, run_mini
+    from issuepilot.engines.mini_engine import MiniEngine
+except ModuleNotFoundError:  # pragma: no cover
+    # `localization.py` only needs `SwebenchInstance` and `load_instances`.
+    # Other SWE-bench evaluation variants require `minisweagent` and are best-effort here.
+    MiniRunPolicy = None  # type: ignore[assignment]
+    run_mini = None  # type: ignore[assignment]
+    MiniEngine = None  # type: ignore[assignment]
 
 Variant = Literal["baseline", "locator", "reviewer", "full"]
 FailureClass = Literal["process_error", "engine_exit", "baseline_error", "gate_rejected"]
 
-VARIANT_POLICIES: dict[Variant, MiniRunPolicy] = {
-    "baseline": MiniRunPolicy(
-        use_locator=False, use_reviewer=False, allow_retry=False, require_tests=False
-    ),
-    "locator": MiniRunPolicy(
-        use_locator=True, use_reviewer=False, allow_retry=False, require_tests=False
-    ),
-    "reviewer": MiniRunPolicy(
-        use_locator=True, use_reviewer=True, allow_retry=False, require_tests=False
-    ),
-    "full": MiniRunPolicy(use_locator=True, use_reviewer=True, allow_retry=True, require_tests=False),
-}
+VARIANT_POLICIES: dict[Variant, Any] = {}
+if MiniRunPolicy is not None:  # pragma: no branch
+    VARIANT_POLICIES = {
+        "baseline": MiniRunPolicy(
+            use_locator=False, use_reviewer=False, allow_retry=False, require_tests=False
+        ),
+        "locator": MiniRunPolicy(
+            use_locator=True, use_reviewer=False, allow_retry=False, require_tests=False
+        ),
+        "reviewer": MiniRunPolicy(
+            use_locator=True, use_reviewer=True, allow_retry=False, require_tests=False
+        ),
+        "full": MiniRunPolicy(use_locator=True, use_reviewer=True, allow_retry=True, require_tests=False),
+    }
 REDOABLE_FAILURES = frozenset({"process_error", "engine_exit", "baseline_error"})
 _HF_REVISION = re.compile(r"^[0-9a-f]{40}$")
 
